@@ -13,6 +13,7 @@ import {
   setCategoryVisibility,
   updateCategory,
 } from '../services/api/productApi'
+import { listAllAdminShops } from '../services/api/shopApi'
 
 vi.mock('../services/api/productApi', () => ({
   createCategory: vi.fn(),
@@ -23,6 +24,8 @@ vi.mock('../services/api/productApi', () => ({
   setCategoryVisibility: vi.fn(),
   updateCategory: vi.fn(),
 }))
+
+vi.mock('../services/api/shopApi', () => ({ listAllAdminShops: vi.fn() }))
 
 const tree = [
   {
@@ -128,6 +131,7 @@ describe('AdminProductsPage', () => {
 
   beforeEach(() => {
     listAdminProducts.mockResolvedValue(products)
+    listAllAdminShops.mockResolvedValue([{ id: 's1', name: 'Tiệm Áo Hải Châu', logoUrl: null }])
     moderateProduct.mockImplementation(async (id, body) => ({
       ...products.find((product) => product.id === id),
       moderationRemoved: body.removed,
@@ -160,5 +164,24 @@ describe('AdminProductsPage', () => {
     await waitFor(() =>
       expect(moderateProduct).toHaveBeenCalledWith('p2', { removed: false, reason: '' }),
     )
+  })
+
+  it('shows the shop name and logo instead of its id and searches by shop name', async () => {
+    renderWithRouter(<AdminProductsPage />)
+    const row = (await screen.findByText('Áo polo')).closest('tr')
+    const shopLink = await within(row).findByRole('link', { name: 'Tiệm Áo Hải Châu' })
+    expect(shopLink).toHaveAttribute('href', '/shops/s1')
+    expect(within(row).getByText('T')).toHaveClass('admin-shop-logo')
+    expect(within(row).queryByText('s1')).toBeNull()
+
+    fireEvent.change(screen.getByLabelText('Tìm sản phẩm'), { target: { value: 'hải châu' } })
+    expect(screen.getByText('Áo polo')).toBeInTheDocument()
+  })
+
+  it('falls back to the shop id when shops cannot be loaded', async () => {
+    listAllAdminShops.mockRejectedValue(new Error('down'))
+    renderWithRouter(<AdminProductsPage />)
+    const row = (await screen.findByText('Áo polo')).closest('tr')
+    expect(within(row).getByRole('link', { name: 's1' })).toBeInTheDocument()
   })
 })

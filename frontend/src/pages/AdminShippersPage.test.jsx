@@ -24,7 +24,6 @@ vi.mock('../services/api/deliveryApi', async (importOriginal) => ({
   confirmReturnDroppedOff: vi.fn(),
   adminRetryAssignment: vi.fn(),
 }))
-vi.mock('../components/DeliveryTrackingPanel', () => ({ default: () => <div>bản đồ</div> }))
 
 // API tra khu vuc da chuan hoa (khong dau); UI hien lai ten co dau.
 const shipper = (overrides = {}) => ({

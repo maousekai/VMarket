@@ -2,8 +2,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import Modal from '../components/Modal'
 import Pagination from '../components/Pagination'
+import ShopLogo from '../components/ShopLogo'
 import { getApiError } from '../services/api/apiClient'
 import { listAdminProducts, moderateProduct } from '../services/api/productApi'
+import { listAllAdminShops } from '../services/api/shopApi'
 import { formatDate } from '../utils/formatDate'
 import { formatMoney } from '../utils/formatMoney'
 import { imageUrlOrEmpty } from '../utils/shop'
@@ -21,6 +23,8 @@ const TABS = [
   ['all', 'Tất cả'],
 ]
 const statusLabels = { ACTIVE: 'Đang bán', DRAFT: 'Bản nháp', HIDDEN: 'Seller ẩn' }
+
+const includesTerm = (value, term) => value?.toLocaleLowerCase('vi').includes(term)
 
 const matchesTab = (product, tab) =>
   tab === 'all' || (tab === 'removed' ? product.moderationRemoved : !product.moderationRemoved)
@@ -100,6 +104,18 @@ export default function AdminProductsPage() {
   const [page, setPage] = useState(0)
   const [selected, setSelected] = useState(null)
   const [notice, setNotice] = useState('')
+  const [shops, setShops] = useState(new Map())
+
+  // Tên và logo gian hàng chỉ để hiển thị: lỗi tải thì bảng vẫn dùng được, cột rơi về mã gian hàng.
+  useEffect(() => {
+    let current = true
+    listAllAdminShops()
+      .then((list) => current && setShops(new Map(list.map((shop) => [shop.id, shop]))))
+      .catch(() => {})
+    return () => {
+      current = false
+    }
+  }, [])
 
   useEffect(() => {
     let current = true
@@ -121,11 +137,12 @@ export default function AdminProductsPage() {
       (product) =>
         matchesTab(product, tab) &&
         (!term ||
-          product.name.toLocaleLowerCase('vi').includes(term) ||
-          product.id.toLocaleLowerCase('vi').includes(term) ||
-          product.shopId?.toLocaleLowerCase('vi').includes(term)),
+          includesTerm(product.name, term) ||
+          includesTerm(product.id, term) ||
+          includesTerm(product.shopId, term) ||
+          includesTerm(shops.get(product.shopId)?.name, term)),
     )
-  }, [state.products, tab, keyword])
+  }, [state.products, shops, tab, keyword])
   const totalPages = Math.ceil(filtered.length / PAGE_SIZE)
   const currentPage = Math.min(page, Math.max(totalPages - 1, 0))
   const rows = filtered.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE)
@@ -162,7 +179,7 @@ export default function AdminProductsPage() {
           <input
             type="search"
             aria-label="Tìm sản phẩm"
-            placeholder="Tìm theo tên, mã sản phẩm hoặc mã gian hàng…"
+            placeholder="Tìm theo tên, mã sản phẩm hoặc tên gian hàng…"
             value={keyword}
             onChange={(event) => {
               setKeyword(event.target.value)
@@ -215,6 +232,7 @@ export default function AdminProductsPage() {
             <tbody>
               {rows.map((product) => {
                 const image = imageUrlOrEmpty(product.imageUrls?.[0])
+                const shop = shops.get(product.shopId)
                 return (
                   <tr key={product.id}>
                     <td>
@@ -231,9 +249,12 @@ export default function AdminProductsPage() {
                       </div>
                     </td>
                     <td>
-                      <Link to={`/shops/${encodeURIComponent(product.shopId)}`}>
-                        {product.shopId}
-                      </Link>
+                      <div className="admin-shop-cell">
+                        <ShopLogo shop={shop} />
+                        <Link to={`/shops/${encodeURIComponent(product.shopId)}`}>
+                          {shop?.name || product.shopId}
+                        </Link>
+                      </div>
                     </td>
                     <td>{formatMoney(product.minPrice, product.currency)}</td>
                     <td>{formatDate(product.updatedAt)}</td>

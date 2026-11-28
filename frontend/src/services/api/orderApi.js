@@ -136,3 +136,7 @@ export const resolveReturn = async (returnId, { approved, restock, note }) =>
       note: note?.trim() || null,
     })
   ).data
+
+/** Tổng quan toàn sàn (UC-18); range: 'today' | '7d' | '30d'. */
+export const getAdminPlatformStats = async (range = '7d') =>
+  (await apiClient.get(`${adminUrl}/stats`, { params: { range } })).data

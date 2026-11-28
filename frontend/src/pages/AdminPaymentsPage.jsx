@@ -1,11 +1,9 @@
 import { useEffect, useState } from 'react'
 import Modal from '../components/Modal'
 import { getApiError } from '../services/api/apiClient'
-import { confirmRefund, listPendingRefunds, listReconciliations } from '../services/api/paymentApi'
+import { confirmRefund, listPendingRefunds } from '../services/api/paymentApi'
 import { formatDateTime } from '../utils/formatDate'
 import { formatMoney } from '../utils/formatMoney'
-import { shortOrderId } from '../utils/order'
-import { paymentCode, PAYMENT_STATUS_LABELS } from '../utils/payment'
 import '../components/account.css'
 import '../components/accountForms.css'
 import '../components/adminUsers.css'
@@ -13,10 +11,6 @@ import '../components/adminCatalog.css'
 import '../components/payment.css'
 
 const PAGE_SIZE = 20
-const TABS = [
-  ['refunds', 'Hoàn tiền chờ chuyển'],
-  ['reconciliations', 'Cần đối soát'],
-]
 
 function refundSource(refund) {
   if (refund.returnId?.startsWith('CANCELLATION_')) return 'Huỷ đơn đã thanh toán'
@@ -84,9 +78,8 @@ function ConfirmRefundDialog({ refund, onClose, onDone }) {
   )
 }
 
-/** Admin: hoan tien thu cong (chuyen khoan) va cac giao dich VNPay can doi soat. */
+/** Admin: hoan tien thu cong (chuyen khoan) cho nguoi mua. */
 export default function AdminPaymentsPage() {
-  const [tab, setTab] = useState('refunds')
   const [page, setPage] = useState(0)
   const [state, setState] = useState({ status: 'loading', items: [], error: '' })
   const [reload, setReload] = useState(0)
@@ -96,8 +89,7 @@ export default function AdminPaymentsPage() {
   useEffect(() => {
     let current = true
     setState((value) => ({ ...value, status: 'loading', error: '' }))
-    const load = tab === 'refunds' ? listPendingRefunds : listReconciliations
-    load({ page, size: PAGE_SIZE })
+    listPendingRefunds({ page, size: PAGE_SIZE })
       .then((items) => current && setState({ status: 'ready', items, error: '' }))
       .catch(
         (failure) =>
@@ -106,7 +98,7 @@ export default function AdminPaymentsPage() {
     return () => {
       current = false
     }
-  }, [tab, page, reload])
+  }, [page, reload])
 
   return (
     <section className="admin-catalog" aria-labelledby="admin-payments-heading">
@@ -115,27 +107,8 @@ export default function AdminPaymentsPage() {
           <span className="account-eyebrow">Tài chính</span>
           <h1 id="admin-payments-heading">Thanh toán & hoàn tiền</h1>
           <p className="account-subtitle">
-            Ghi nhận các khoản hoàn tiền đã chuyển cho người mua và theo dõi giao dịch cần đối soát.
+            Ghi nhận các khoản hoàn tiền đã chuyển khoản cho người mua.
           </p>
-        </div>
-      </div>
-      <div className="admin-users__toolbar">
-        <div className="admin-users__tabs" role="group" aria-label="Loại giao dịch">
-          {TABS.map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              className="admin-users__tab"
-              aria-pressed={tab === value}
-              onClick={() => {
-                setTab(value)
-                setPage(0)
-                setNotice('')
-              }}
-            >
-              {label}
-            </button>
-          ))}
         </div>
       </div>
       {notice && (
@@ -161,52 +134,32 @@ export default function AdminPaymentsPage() {
         </div>
       )}
       {state.status === 'ready' && !state.items.length && (
-        <p className="admin-users__empty">
-          {tab === 'refunds'
-            ? 'Không có khoản hoàn tiền nào đang chờ.'
-            : 'Không có giao dịch nào cần đối soát.'}
-        </p>
+        <p className="admin-users__empty">Không có khoản hoàn tiền nào đang chờ.</p>
       )}
       {state.items.length > 0 && (
         <section className="account-card">
           <ul className="payment-list">
-            {tab === 'refunds'
-              ? state.items.map((refund) => (
-                  <li key={refund.id} className="payment-row">
-                    <span>
-                      <strong>
-                        GD{refund.paymentId} · {refundSource(refund)}
-                      </strong>
-                      <small>
-                        Yêu cầu lúc {formatDateTime(refund.requestedAt)}
-                        {refund.reason && ` · ${refund.reason}`}
-                      </small>
-                    </span>
-                    <span className="payment-row__amount">{formatMoney(refund.amount)}</span>
-                    <button
-                      type="button"
-                      className="account-button"
-                      onClick={() => setSelected(refund)}
-                    >
-                      Xác nhận đã hoàn
-                    </button>
-                  </li>
-                ))
-              : state.items.map((payment) => (
-                  <li key={payment.id} className="payment-row">
-                    <span>
-                      <strong>
-                        {paymentCode(payment)} · Đơn {shortOrderId(payment.orderId)}
-                      </strong>
-                      <small>
-                        {PAYMENT_STATUS_LABELS[payment.status] || payment.status}
-                        {payment.expiresAt && ` · hạn ${formatDateTime(payment.expiresAt)}`}
-                      </small>
-                    </span>
-                    <span className="payment-status payment-status--warning">Cần đối soát</span>
-                    <span className="payment-row__amount">{formatMoney(payment.amount)}</span>
-                  </li>
-                ))}
+            {state.items.map((refund) => (
+              <li key={refund.id} className="payment-row">
+                <span>
+                  <strong>
+                    GD{refund.paymentId} · {refundSource(refund)}
+                  </strong>
+                  <small>
+                    Yêu cầu lúc {formatDateTime(refund.requestedAt)}
+                    {refund.reason && ` · ${refund.reason}`}
+                  </small>
+                </span>
+                <span className="payment-row__amount">{formatMoney(refund.amount)}</span>
+                <button
+                  type="button"
+                  className="account-button"
+                  onClick={() => setSelected(refund)}
+                >
+                  Xác nhận đã hoàn
+                </button>
+              </li>
+            ))}
           </ul>
         </section>
       )}
