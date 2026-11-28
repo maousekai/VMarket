@@ -33,7 +33,7 @@
   font-size: 13px;
   font-weight: 600;
 }
-.admin-catalog__form input:not([type='checkbox']),
+.admin-catalog__form input:not([type='checkbox'], [type='radio']),
 .admin-catalog__form select,
 .admin-catalog__form textarea {
   width: 100%;
@@ -104,4 +104,8 @@
   align-items: center;
   gap: 8px;
   font-weight: 400;
+}
+.admin-dispute__choice input {
+  flex-shrink: 0;
+  margin: 0;
 }
