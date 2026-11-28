@@ -5,6 +5,7 @@ import ShopLogo from '../components/ShopLogo'
 import { getApiError } from '../services/api/apiClient'
 import { getAdminPlatformStats, listAdminOrders, listAdminReturns } from '../services/api/orderApi'
 import { getAdminShop, getShopCounts, searchAdminShops } from '../services/api/shopApi'
+import { toCsv } from '../utils/csv'
 import { formatDate } from '../utils/formatDate'
 import { ORDER_STATUS_LABELS, shortOrderId } from '../utils/order'
 import {
@@ -374,9 +375,8 @@ function downloadReport(range, stats, shopCounts, details) {
       row.share,
     ]),
   ]
-  const csv = rows
-    .map((row) => row.map((cell) => `"${String(cell ?? '').replaceAll('"', '""')}"`).join(','))
-    .join('\r\n')
+  // Tên shop do seller tự đặt: escape để Excel không chạy công thức khi admin mở file.
+  const csv = toCsv(rows)
   const bom = '﻿'
   const url = URL.createObjectURL(new Blob([bom + csv], { type: 'text/csv;charset=utf-8' }))
   const anchor = document.createElement('a')
