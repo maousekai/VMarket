@@ -400,17 +400,21 @@ export default function AdminOverviewPage() {
       .then((stats) => current && setState({ status: 'ready', stats, error: '' }))
       .catch(
         (failure) =>
+          // Không giữ số liệu cũ khi lỗi: chúng thuộc một khoảng thời gian khác.
           current &&
-          setState((previous) => ({
-            status: 'error',
-            stats: previous.stats,
-            error: getApiError(failure).message,
-          })),
+          setState({ status: 'error', stats: null, error: getApiError(failure).message }),
       )
     return () => {
       current = false
     }
   }, [range, reload])
+
+  // Đánh dấu đang tải ngay khi đổi kỳ hoặc thử lại, để không xuất / đọc nhầm số liệu kỳ cũ.
+  const load = (nextRange) => {
+    setState((previous) => ({ ...previous, status: 'loading', error: '' }))
+    if (nextRange === range) setReload((value) => value + 1)
+    else setRange(nextRange)
+  }
 
   useEffect(() => {
     let current = true
@@ -457,7 +461,9 @@ export default function AdminOverviewPage() {
   }, [refreshActivity])
 
   const stats = state.stats
-  const rangeInfo = RANGES.find(([value]) => value === range)
+  const loading = state.status === 'loading'
+  // Nhãn theo kỳ của số liệu đang hiển thị, không theo nút vừa bấm.
+  const rangeInfo = RANGES.find(([value]) => value === (stats?.range ?? range)) || RANGES[1]
   const previousLabel = rangeInfo[2]
   const disputes = stats?.disputes
 
@@ -475,7 +481,7 @@ export default function AdminOverviewPage() {
                 key={value}
                 type="button"
                 aria-pressed={range === value}
-                onClick={() => setRange(value)}
+                onClick={() => value !== range && load(value)}
               >
                 {label}
               </button>
@@ -484,8 +490,8 @@ export default function AdminOverviewPage() {
           <button
             type="button"
             className="overview-export"
-            disabled={!stats}
-            onClick={() => downloadReport(range, stats, shopCounts, details)}
+            disabled={!stats || loading}
+            onClick={() => downloadReport(stats.range, stats, shopCounts, details)}
           >
             ⤓ Xuất báo cáo
           </button>
@@ -495,20 +501,23 @@ export default function AdminOverviewPage() {
       {state.status === 'error' && (
         <div className="overview-error" role="alert">
           <span>{state.error}</span>
-          <button type="button" onClick={() => setReload((value) => value + 1)}>
+          <button type="button" onClick={() => load(range)}>
             Thử lại
           </button>
         </div>
       )}
-      {!stats && state.status === 'loading' && (
+      {loading && (
         <p className="overview-loading" role="status">
           Đang tải số liệu…
         </p>
       )}
 
       {stats && (
-        <>
-          <div className="overview-kpis" aria-busy={state.status === 'loading'}>
+        <div
+          className={`overview-body${loading ? ' overview-body--stale' : ''}`}
+          aria-busy={loading}
+        >
+          <div className="overview-kpis">
             <KpiCard
               label="Tổng doanh thu GMV"
               icon="reports"
@@ -667,7 +676,7 @@ export default function AdminOverviewPage() {
               </ul>
             </article>
           </div>
-        </>
+        </div>
       )}
 
       <nav className="overview-quick" aria-label="Thao tác nhanh">

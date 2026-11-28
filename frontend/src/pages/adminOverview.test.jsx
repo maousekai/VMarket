@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import AdminOverviewPage from './AdminOverviewPage'
 import { getAdminPlatformStats, listAdminOrders, listAdminReturns } from '../services/api/orderApi'
@@ -101,12 +101,45 @@ describe('AdminOverviewPage', () => {
     )
   })
 
-  it('reloads the numbers for the chosen period', async () => {
+  it('reloads the numbers for the chosen period without passing old ones off as new', async () => {
+    let resolve30d
+    getAdminPlatformStats.mockImplementation((range) =>
+      range === '30d'
+        ? new Promise((resolve) => {
+            resolve30d = resolve
+          })
+        : Promise.resolve(stats()),
+    )
     view()
     await screen.findByText(/700\.000/)
     fireEvent.click(screen.getByRole('button', { name: '30 ngày' }))
-    await waitFor(() => expect(getAdminPlatformStats).toHaveBeenLastCalledWith('30d'))
+    expect(getAdminPlatformStats).toHaveBeenLastCalledWith('30d')
     expect(screen.getByRole('button', { name: '30 ngày' })).toHaveAttribute('aria-pressed', 'true')
+
+    // Đang tải: số 7 ngày vẫn mang nhãn của 7 ngày, bị đánh dấu đang tải, không xuất được.
+    expect(screen.getByRole('status')).toHaveTextContent('Đang tải số liệu')
+    const gmv = screen.getByText('Tổng doanh thu GMV').closest('article')
+    expect(gmv).toHaveTextContent('so với tuần trước')
+    expect(gmv.closest('[aria-busy]')).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByRole('button', { name: /Xuất báo cáo/ })).toBeDisabled()
+
+    resolve30d(stats({ range: '30d', current: { gmv: 2100000, orders: 9, completedOrders: 3 } }))
+    expect(await screen.findByText(/2\.100\.000/)).toBeInTheDocument()
+    expect(screen.getByText('Tổng doanh thu GMV').closest('article')).toHaveTextContent(
+      'so với 30 ngày trước',
+    )
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getByRole('button', { name: /Xuất báo cáo/ })).toBeEnabled()
+  })
+
+  it('drops the old numbers when the new period fails to load', async () => {
+    view()
+    await screen.findByText(/700\.000/)
+    getAdminPlatformStats.mockRejectedValueOnce(new Error('Network Error'))
+    fireEvent.click(screen.getByRole('button', { name: 'Hôm nay' }))
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.queryByText(/700\.000/)).toBeNull()
+    expect(screen.getByRole('button', { name: /Xuất báo cáo/ })).toBeDisabled()
   })
 
   it('lists order statuses and the top shops by name, falling back to the id', async () => {

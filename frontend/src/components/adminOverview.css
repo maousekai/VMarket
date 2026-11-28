@@ -90,9 +90,6 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 20px;
 }
-.overview-kpis[aria-busy='true'] {
-  opacity: 0.6;
-}
 .overview-kpi,
 .overview-card,
 .overview-quick {
@@ -584,4 +581,14 @@
   .overview-quick div {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.overview-body {
+  display: grid;
+  gap: 24px;
+  transition: opacity 0.15s;
+}
+.overview-body--stale {
+  pointer-events: none;
+  opacity: 0.45;
 }
