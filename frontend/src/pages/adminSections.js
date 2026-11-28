@@ -29,6 +29,13 @@ export const adminSections = [
   section('disputes', 'Phân xử khiếu nại', 'disputes', 'Phân xử khiếu nại', AdminDisputesPage),
   section('users', 'Quản lý người dùng', 'users', 'Quản lý người dùng toàn sàn', AdminUsersPage),
   section('categories', 'Quản lý danh mục', 'categories', 'Quản lý danh mục', AdminCategoriesPage),
-  section('reports', 'Báo cáo & Tài chính', 'reports', 'Thanh toán & hoàn tiền', AdminPaymentsPage),
-  section('settings', 'Cài đặt hệ thống', 'settings', 'Cài đặt hệ thống'),
+  // "Báo cáo & Tài chính" và "Cài đặt hệ thống" tạm bỏ; trang hoàn tiền vẫn cần cho luồng hoàn
+  // tiền thủ công nên giữ dưới tên riêng.
+  section(
+    'payments',
+    'Thanh toán & hoàn tiền',
+    'reports',
+    'Thanh toán & hoàn tiền',
+    AdminPaymentsPage,
+  ),
 ]

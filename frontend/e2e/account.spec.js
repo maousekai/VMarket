@@ -246,10 +246,9 @@ test('admin sidebar navigates between sections and leaves unbuilt ones empty', a
   const nav = page.getByRole('navigation', { name: 'Điều hướng quản trị' })
   await expect(nav.getByRole('link', { name: 'Tổng quan' })).toHaveAttribute('aria-current', 'page')
   await expect(page.getByLabel('Tìm mã đơn')).toHaveCount(0)
-  await nav.getByRole('link', { name: 'Cài đặt hệ thống' }).click()
-  await expect(page).toHaveURL(/\/admin\/settings$/)
-  await expect(page.getByRole('heading', { name: 'Cài đặt hệ thống', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Tổng quan nền tảng', exact: true })).toBeVisible()
   await expect(page.getByText('Chức năng này đang được phát triển.')).toBeVisible()
+  await expect(nav.getByRole('link', { name: 'Cài đặt hệ thống' })).toHaveCount(0)
   await nav.getByRole('link', { name: 'Quản lý người dùng' }).click()
   await expect(page).toHaveURL(/\/admin\/users$/)
   await expect(nav.getByRole('link', { name: 'Quản lý người dùng' })).toHaveAttribute(

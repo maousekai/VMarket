@@ -85,8 +85,7 @@ describe('Admin sidebar', () => {
       'Phân xử khiếu nại',
       'Quản lý người dùng',
       'Quản lý danh mục',
-      'Báo cáo & Tài chính',
-      'Cài đặt hệ thống',
+      'Thanh toán & hoàn tiền',
     ])
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
       '/admin',
@@ -98,8 +97,7 @@ describe('Admin sidebar', () => {
       '/admin/disputes',
       '/admin/users',
       '/admin/categories',
-      '/admin/reports',
-      '/admin/settings',
+      '/admin/payments',
     ])
     expect(screen.getByText('ĐIỀU HÀNH & QUẢN TRỊ')).toBeTruthy()
     expect(screen.getByText('Admin')).toBeTruthy()
@@ -118,9 +116,9 @@ describe('Admin sidebar', () => {
 
   it('navigates when a section is chosen and moves the highlight', () => {
     view('/admin/users')
-    fireEvent.click(nav().getByRole('link', { name: 'Cài đặt hệ thống' }))
-    expect(screen.getByRole('heading', { name: 'Cài đặt hệ thống' })).toBeTruthy()
-    expect(current()).toEqual(['Cài đặt hệ thống'])
+    fireEvent.click(nav().getByRole('link', { name: 'Tổng quan' }))
+    expect(screen.getByRole('heading', { name: 'Tổng quan nền tảng' })).toBeTruthy()
+    expect(current()).toEqual(['Tổng quan'])
     fireEvent.click(nav().getByRole('link', { name: 'Quản lý người dùng' }))
     expect(screen.getByText('trang Quản lý người dùng')).toBeTruthy()
     expect(current()).toEqual(['Quản lý người dùng'])
@@ -146,7 +144,7 @@ describe('Admin sidebar', () => {
     view('/admin/khong-co')
     expect(screen.getByRole('heading', { name: 'Không tìm thấy trang' })).toBeTruthy()
     expect(screen.getAllByRole('main')).toHaveLength(1)
-    expect(nav().getAllByRole('link')).toHaveLength(11)
+    expect(nav().getAllByRole('link')).toHaveLength(10)
     fireEvent.click(screen.getByRole('link', { name: 'Về trang tổng quan' }))
     expect(screen.getByRole('heading', { name: 'Tổng quan nền tảng' })).toBeTruthy()
   })
