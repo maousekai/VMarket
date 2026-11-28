@@ -32,9 +32,6 @@ export const confirmVnpayReturn = async (search) =>
 export const listPendingRefunds = async ({ page = 0, size = 20 } = {}) =>
   (await apiClient.get(`${baseUrl}/admin/refunds`, { params: { page, size } })).data
 
-export const listReconciliations = async ({ page = 0, size = 20 } = {}) =>
-  (await apiClient.get(`${baseUrl}/admin/reconciliations`, { params: { page, size } })).data
-
 /** Admin ghi nhan da chuyen khoan hoan tien (ma giao dich ngan hang). */
 export const confirmRefund = async (refundId, transferReference) =>
   (
