@@ -84,7 +84,7 @@ function TrendChart({ daily }) {
   const [active, setActive] = useState(null)
   const width = 640
   const height = 260
-  const pad = { top: 16, right: 44, bottom: 32, left: 52 }
+  const pad = { top: 16, right: 44, bottom: 32, left: 72 }
   const innerWidth = width - pad.left - pad.right
   const innerHeight = height - pad.top - pad.bottom
   const maxGmv = Math.max(1, ...daily.map((point) => toNumber(point.gmv)))
