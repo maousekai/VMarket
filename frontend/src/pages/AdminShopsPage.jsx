@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { AdminShopDecisionModal, AdminShopDrawer } from '../components/AdminShopDialogs'
 import { AccountAvatar } from '../components/AppHeader'
+import ShopLogo from '../components/ShopLogo'
 import ShopStatusBadge from '../components/ShopStatusBadge'
 import { getApiError } from '../services/api/apiClient'
 import { getShopCounts, searchAdminShops } from '../services/api/shopApi'
 import { formatDate } from '../utils/formatDate'
-import { imageUrlOrEmpty } from '../utils/shop'
 import '../components/account.css'
 import '../components/adminUsers.css'
 import '../components/adminShops.css'
@@ -19,16 +19,6 @@ const statusTabs = [
   ['', 'Tất cả'],
 ]
 const tableColumns = ['Gian hàng', 'Chủ gian hàng', 'Liên hệ', 'Ngày nộp', 'Trạng thái']
-
-function ShopLogo({ shop }) {
-  const logo = imageUrlOrEmpty(shop.logoUrl)
-  if (logo) return <img src={logo} alt="" className="admin-shop-logo" />
-  return (
-    <span className="admin-shop-logo" aria-hidden="true">
-      {shop.name?.trim().charAt(0).toLocaleUpperCase('vi') || '?'}
-    </span>
-  )
-}
 
 function TableSkeleton() {
   return (
