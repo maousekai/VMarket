@@ -46,9 +46,27 @@ describe('startTracking', () => {
     expect(Location.startLocationUpdatesAsync).not.toHaveBeenCalled()
   })
 
-  it('reports a denied location permission', async () => {
+  it('reports a denied location permission without asking again', async () => {
+    Location.getForegroundPermissionsAsync.mockResolvedValueOnce({ status: 'denied' })
+    expect(await startTracking(['a1'])).toBe('denied')
+    expect(Location.requestForegroundPermissionsAsync).not.toHaveBeenCalled()
+  })
+
+  // Review PR 68 lan 5, muc 1.1: moi lan xin quyen Android mo GrantPermissionsActivity, app quay ve
+  // foreground thi tai lai va goi startTracking lan nua -> vong lap, Android dong cua so app.
+  it('does not request the foreground permission again when it is already granted', async () => {
+    for (let i = 0; i < 5; i += 1) await startTracking(['a1'])
+    expect(Location.getForegroundPermissionsAsync).toHaveBeenCalledTimes(5)
+    expect(Location.requestForegroundPermissionsAsync).not.toHaveBeenCalled()
+  })
+
+  it('asks for the foreground permission only while it is still undetermined', async () => {
+    Location.getForegroundPermissionsAsync.mockResolvedValueOnce({ status: 'undetermined' })
     Location.requestForegroundPermissionsAsync.mockResolvedValueOnce({ status: 'denied' })
     expect(await startTracking(['a1'])).toBe('denied')
+    Location.getForegroundPermissionsAsync.mockResolvedValueOnce({ status: 'denied' })
+    expect(await startTracking(['a1'])).toBe('denied')
+    expect(Location.requestForegroundPermissionsAsync).toHaveBeenCalledTimes(1)
   })
 })
 

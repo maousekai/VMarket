@@ -22,6 +22,7 @@ jest.mock('expo-task-manager', () => ({
 
 jest.mock('expo-location', () => ({
   Accuracy: { Balanced: 3, High: 4 },
+  getForegroundPermissionsAsync: jest.fn(async () => ({ status: 'granted' })),
   requestForegroundPermissionsAsync: jest.fn(async () => ({ status: 'granted' })),
   requestBackgroundPermissionsAsync: jest.fn(async () => ({ status: 'denied' })),
   getBackgroundPermissionsAsync: jest.fn(async () => ({ status: 'denied' })),

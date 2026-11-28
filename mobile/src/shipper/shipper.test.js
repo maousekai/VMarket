@@ -411,11 +411,18 @@ describe('GPS sharing', () => {
   })
 
   it('explains how to fix a denied location permission', async () => {
-    Location.requestForegroundPermissionsAsync.mockResolvedValueOnce({ status: 'denied' })
-    listMyAssignments.mockResolvedValue([trip({ status: 'IN_TRANSIT' })])
-    await renderList()
-    expect(await screen.findByText(/Chưa có quyền vị trí/)).toBeTruthy()
-    expect(screen.getByText('Mở cài đặt')).toBeTruthy()
+    Location.getForegroundPermissionsAsync.mockResolvedValue({ status: 'denied' })
+    try {
+      listMyAssignments.mockResolvedValue([trip({ status: 'IN_TRANSIT' })])
+      await renderList()
+      expect(await screen.findByText(/Chưa có quyền vị trí/)).toBeTruthy()
+      expect(screen.getByText('Mở cài đặt')).toBeTruthy()
+      // Da bi tu choi thi khong tu xin lai (moi lan xin Android mo mot activity, xem
+      // locationTracking.foregroundPermission).
+      expect(Location.requestForegroundPermissionsAsync).not.toHaveBeenCalled()
+    } finally {
+      Location.getForegroundPermissionsAsync.mockResolvedValue({ status: 'granted' })
+    }
   })
 })
 

@@ -191,6 +191,20 @@ async function startBackgroundUpdates() {
 }
 
 /**
+ * Quyen vi tri khi dang mo app: chi XIN khi chua tung hoi, con lai chi DOC.
+ *
+ * Moi lan xin, Android mo GrantPermissionsActivity (ke ca khi da co quyen), app roi foreground roi
+ * quay lai, ShipperProvider tai lai danh sach va goi startTracking lan nua: vong lap 6-7 lan/giay
+ * khien Android dong cua so app (review PR 68 lan 5, muc 1.1). Da bi tu choi thi shipper cap lai
+ * qua nut o man chi tiet (truoc khi lay hang) hoac tab Vi tri.
+ */
+async function foregroundPermission() {
+  const current = await Location.getForegroundPermissionsAsync()
+  if (current.status !== 'undetermined') return current
+  return Location.requestForegroundPermissionsAsync()
+}
+
+/**
  * Bat dau / cap nhat danh sach chuyen can gui GPS.
  *
  * Quyen chay nen chi duoc XIN mot lan (Android mo thang trang Cai dat moi lan xin); cac lan sau
@@ -218,7 +232,7 @@ export async function startTracking(assignmentIds) {
     await stopTracking()
     return 'revoked'
   }
-  const foreground = await Location.requestForegroundPermissionsAsync()
+  const foreground = await foregroundPermission()
   const enabled = foreground.status === 'granted' && (await servicesEnabled())
   if (!current()) return 'off'
   if (!enabled) {
