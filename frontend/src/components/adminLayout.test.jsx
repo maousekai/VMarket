@@ -117,7 +117,7 @@ describe('Admin sidebar', () => {
   it('navigates when a section is chosen and moves the highlight', () => {
     view('/admin/users')
     fireEvent.click(nav().getByRole('link', { name: 'Tổng quan' }))
-    expect(screen.getByRole('heading', { name: 'Tổng quan nền tảng' })).toBeTruthy()
+    expect(screen.getByText('trang Tổng quan')).toBeTruthy()
     expect(current()).toEqual(['Tổng quan'])
     fireEvent.click(nav().getByRole('link', { name: 'Quản lý người dùng' }))
     expect(screen.getByText('trang Quản lý người dùng')).toBeTruthy()
@@ -146,7 +146,7 @@ describe('Admin sidebar', () => {
     expect(screen.getAllByRole('main')).toHaveLength(1)
     expect(nav().getAllByRole('link')).toHaveLength(10)
     fireEvent.click(screen.getByRole('link', { name: 'Về trang tổng quan' }))
-    expect(screen.getByRole('heading', { name: 'Tổng quan nền tảng' })).toBeTruthy()
+    expect(screen.getByText('trang Tổng quan')).toBeTruthy()
   })
 })
 

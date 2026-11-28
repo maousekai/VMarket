@@ -1,3 +1,4 @@
+import AdminOverviewPage from './AdminOverviewPage'
 import AdminUsersPage from './AdminUsersPage'
 import AdminShopsPage from './AdminShopsPage'
 import AdminCategoriesPage from './AdminCategoriesPage'
@@ -20,7 +21,7 @@ const section = (path, label, icon, title, Component = null) => ({
 })
 
 export const adminSections = [
-  section('', 'Tổng quan', 'overview', 'Tổng quan nền tảng'),
+  section('', 'Tổng quan', 'overview', 'Tổng quan nền tảng', AdminOverviewPage),
   section('products', 'Kiểm duyệt sản phẩm', 'products', 'Kiểm duyệt sản phẩm', AdminProductsPage),
   section('reviews', 'Kiểm duyệt đánh giá', 'reviews', 'Kiểm duyệt đánh giá', AdminReviewsPage),
   section('orders', 'Giám sát đơn hàng', 'orders', 'Giám sát đơn hàng', AdminOrdersPage),
