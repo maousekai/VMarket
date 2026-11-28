@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import AccountField from '../components/AccountField'
-import DeliveryTrackingPanel from '../components/DeliveryTrackingPanel'
 import Modal from '../components/Modal'
 import { getApiError } from '../services/api/apiClient'
 import {
@@ -866,13 +865,6 @@ function AssignmentsTab() {
                               Xác nhận hàng đã về shop
                             </button>
                           )}
-                          <button
-                            type="button"
-                            className="account-button account-button--secondary"
-                            onClick={() => setDialog({ kind: 'track', assignment })}
-                          >
-                            Theo dõi
-                          </button>
                         </div>
                       </td>
                     </tr>
@@ -902,15 +894,6 @@ function AssignmentsTab() {
           onClose={() => setDialog(null)}
           onDone={done}
         />
-      )}
-      {dialog?.kind === 'track' && (
-        <Modal
-          variant="drawer"
-          title={`Theo dõi đơn ${shortOrderId(dialog.assignment.order_id)}`}
-          onClose={() => setDialog(null)}
-        >
-          <DeliveryTrackingPanel orderId={dialog.assignment.order_id} audience="admin" />
-        </Modal>
       )}
     </>
   )
