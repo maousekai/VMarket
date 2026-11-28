@@ -89,4 +89,32 @@ public interface OrderRepository extends JpaRepository<Order, String> {
 	List<Order> findByStatusAndUpdatedAtLessThanEqual(OrderStatus status, Instant cutoff);
 
 	List<Order> findByStatusAndDeliveredAtLessThanEqual(OrderStatus status, Instant cutoff);
+
+	// --- Tổng quan admin (UC-18) ---
+
+	/** Mỗi đơn trong khoảng thời gian kèm tổng tiền hàng của các item. */
+	@Query("""
+			select o.id as orderId, o.status as status, o.createdAt as createdAt,
+			       sum(i.lineTotal) as goodsTotal
+			from Order o join o.items i
+			where o.createdAt >= :from and o.createdAt < :to
+			group by o.id, o.status, o.createdAt
+			""")
+	List<PlatformOrderRow> findPlatformOrderRows(@Param("from") Instant from, @Param("to") Instant to);
+
+	/** Doanh thu theo gian hàng, cao nhất trước, bỏ các đơn không tính doanh thu. */
+	@Query("""
+			select i.shopId as shopId, sum(i.lineTotal) as gmv, count(distinct o.id) as orders,
+			       count(distinct case when o.status in :completed then o.id end) as completedOrders
+			from Order o join o.items i
+			where o.createdAt >= :from and o.createdAt < :to and o.status not in :excluded
+			group by i.shopId
+			order by sum(i.lineTotal) desc, i.shopId
+			""")
+	List<PlatformShopRow> findTopShops(
+			@Param("from") Instant from,
+			@Param("to") Instant to,
+			@Param("excluded") java.util.Collection<OrderStatus> excluded,
+			@Param("completed") java.util.Collection<OrderStatus> completed,
+			Pageable pageable);
 }
