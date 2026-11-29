@@ -137,6 +137,12 @@
 			<artifactId>h2</artifactId>
 			<scope>test</scope>
 		</dependency>
+		<dependency>
+			<groupId>com.tngtech.archunit</groupId>
+			<artifactId>archunit-junit5</artifactId>
+			<version>1.4.1</version>
+			<scope>test</scope>
+		</dependency>
 
         <dependency><groupId>com.vmarket</groupId><artifactId>shared-events</artifactId><version>0.0.1-SNAPSHOT</version></dependency>
         <!-- PBL6-30: anh minh chung tra hang len MinIO (thu vien dung chung) -->
