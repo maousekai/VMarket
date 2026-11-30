@@ -15,26 +15,10 @@ import { imageUrlOrEmpty, shopAddress, shopStatusLabels } from '../utils/shop'
 import { AccountAvatar } from './AppHeader'
 import AccountField from './AccountField'
 import Modal from './Modal'
+import ShopLogo from './ShopLogo'
 import ShopStatusBadge from './ShopStatusBadge'
 import './accountForms.css'
 import './adminShops.css'
-
-function ShopLogo({ shop, large = false }) {
-  const logo = imageUrlOrEmpty(shop.logoUrl)
-  if (logo)
-    return (
-      <img
-        src={logo}
-        alt=""
-        className={large ? 'admin-shop-logo admin-shop-logo--large' : 'admin-shop-logo'}
-      />
-    )
-  return (
-    <span className={large ? 'admin-shop-logo admin-shop-logo--large' : 'admin-shop-logo'}>
-      {shop.name?.trim().charAt(0).toLocaleUpperCase('vi') || '?'}
-    </span>
-  )
-}
 
 function ShopCover({ shop }) {
   const cover = imageUrlOrEmpty(shop.coverUrl)

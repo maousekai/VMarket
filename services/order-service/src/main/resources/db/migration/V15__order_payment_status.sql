@@ -2,13 +2,13 @@
 ALTER TABLE orders ADD COLUMN payment_status VARCHAR(20) DEFAULT 'UNPAID' NOT NULL;
 
 -- Backfill từ dữ liệu sẵn có:
---  * VNPAY đã rời WAITING_PAYMENT mà chưa huỷ => PaymentSucceeded đã tới => PAID.
+--  * VNPAY đã rời WAITING_PAYMENT và đang xử lý hoặc đã giao => PaymentSucceeded đã tới => PAID.
 --  * COD đã giao / hoàn tất => đã thu tiền mặt => PAID.
--- Đơn VNPAY đã huỷ không biết chắc có từng thu tiền hay không, để UNPAID; payment-service vẫn
+-- Đơn đã huỷ hoặc hoàn về shop giữ UNPAID vì lịch sử thu và hoàn tiền không suy ra được; payment-service vẫn
 -- là nguồn sự thật cho các khoản hoàn tiền trước thời điểm này.
 UPDATE orders SET payment_status = 'PAID'
  WHERE payment_method = 'VNPAY'
-   AND status IN ('PENDING', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'COMPLETED');
+   AND status IN ('PENDING', 'PROCESSING', 'SHIPPED', 'DELIVERY_FAILED', 'DELIVERED', 'COMPLETED');
 
 UPDATE orders SET payment_status = 'PAID'
  WHERE payment_method = 'COD'

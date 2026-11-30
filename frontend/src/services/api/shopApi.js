@@ -39,6 +39,16 @@ export const searchAdminShops = async ({ status = '', keyword = '', page = 0, si
     })
   ).data
 
+// Toàn bộ gian hàng (mọi trạng thái), gom theo trang 100 — trang tối đa phía server.
+export const listAllAdminShops = async () => {
+  const shops = []
+  for (let page = 0; ; page += 1) {
+    const result = await searchAdminShops({ page, size: 100 })
+    shops.push(...result.items)
+    if (page + 1 >= result.totalPages) return shops
+  }
+}
+
 export const getAdminShop = async (shopId) =>
   (await apiClient.get(`${adminUrl}/${encodeURIComponent(shopId)}`)).data
 

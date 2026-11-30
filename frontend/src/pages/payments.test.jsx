@@ -16,7 +16,6 @@ import {
   listPaymentRefunds,
   listPendingRefunds,
   getPaymentByOrder,
-  listReconciliations,
 } from '../services/api/paymentApi'
 import { formatCountdown } from '../utils/payment'
 
@@ -32,7 +31,6 @@ vi.mock('../services/api/paymentApi', () => ({
   listMyPayments: vi.fn(),
   listPaymentRefunds: vi.fn(),
   listPendingRefunds: vi.fn(),
-  listReconciliations: vi.fn(),
   getPaymentByOrder: vi.fn(),
 }))
 
@@ -301,12 +299,10 @@ describe('AdminPaymentsPage', () => {
     expect(await screen.findByText(/Đã ghi nhận hoàn/)).toBeInTheDocument()
   })
 
-  it('lists payments that need reconciliation', async () => {
+  it('only lists refunds, without a reconciliation tab', async () => {
     listPendingRefunds.mockResolvedValue([])
-    listReconciliations.mockResolvedValue([{ ...pending, status: 'RECONCILING' }])
     render(<AdminPaymentsPage />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Cần đối soát' }))
-    expect(await screen.findByText(/GD42/)).toBeInTheDocument()
-    expect(screen.getByText(/Đang đối soát/)).toBeInTheDocument()
+    expect(await screen.findByText('Không có khoản hoàn tiền nào đang chờ.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Cần đối soát' })).toBeNull()
   })
 })

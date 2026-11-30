@@ -7,18 +7,9 @@ import java.util.Set;
 /**
  * Vòng đời của một đơn hàng (FR-ORDER-02) và BẢNG CHUYỂN TRẠNG THÁI duy nhất (PBL6-63).
  *
- * <pre>
- *   WAITING_PAYMENT ──paid──> PENDING ──all shops confirm / claim──> PROCESSING
- *        │                       │                                     │
- *        └──fail/expire/cancel───┴──────────> CANCELLED <──────────────┤
- *                                                ▲                     ▼
- *                                                ├──delivery RETURNED── SHIPPED
- *                                                │                     │
- *                                                └──admin── DELIVERED <┘ (PROCESSING ──> DELIVERED
- *                                                              │        khi event giao hàng tới lệch thứ tự)
- *                                                              ▼
- *                                                          COMPLETED
- * </pre>
+ * <p>Đơn đã bàn giao có thể chuyển sang giao thành công hoặc hoàn về shop. Event giao hàng
+ * đến lệch thứ tự có thể bỏ qua trạng thái trung gian của đơn.
+
  *
  * <p>Mọi thay đổi trạng thái phải đi qua {@link Order#transitionTo(OrderStatus)}, nơi kiểm tra
  * {@link #canTransitionTo(OrderStatus)}. Bảng là TRẦN quyền hạn: từng tác nhân (người mua,
@@ -46,16 +37,24 @@ public enum OrderStatus {
 	COMPLETED,
 
 	/** Người mua, admin hoặc hệ thống huỷ đơn. */
-	CANCELLED;
+	CANCELLED,
+
+	/** Giao không thành công, hàng đang hoàn về shop (RETURNING / RETURN_DROPPED_OFF). */
+	DELIVERY_FAILED,
+
+	/** Hàng đã hoàn trả cho shop (RETURNED). Payment-service hoàn tiền cho đơn trả trước. */
+	RETURNED_TO_SELLER;
 
 	private static final Map<OrderStatus, Set<OrderStatus>> TRANSITIONS = Map.of(
 			WAITING_PAYMENT, EnumSet.of(PENDING, CANCELLED),
 			PENDING, EnumSet.of(PROCESSING, CANCELLED),
-			PROCESSING, EnumSet.of(SHIPPED, DELIVERED, CANCELLED),
-			SHIPPED, EnumSet.of(DELIVERED, CANCELLED),
+			PROCESSING, EnumSet.of(SHIPPED, DELIVERED, CANCELLED, DELIVERY_FAILED, RETURNED_TO_SELLER),
+			SHIPPED, EnumSet.of(DELIVERED, CANCELLED, DELIVERY_FAILED, RETURNED_TO_SELLER),
 			DELIVERED, EnumSet.of(COMPLETED, CANCELLED),
+			DELIVERY_FAILED, EnumSet.of(RETURNED_TO_SELLER),
 			COMPLETED, EnumSet.noneOf(OrderStatus.class),
-			CANCELLED, EnumSet.noneOf(OrderStatus.class));
+			CANCELLED, EnumSet.noneOf(OrderStatus.class),
+			RETURNED_TO_SELLER, EnumSet.noneOf(OrderStatus.class));
 
 	public boolean canTransitionTo(OrderStatus next) {
 		return next != null && TRANSITIONS.get(this).contains(next);

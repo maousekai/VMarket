@@ -46,4 +46,12 @@ public interface OrderReturnRepository extends JpaRepository<OrderReturn, String
 
 	@Query("select count(i) > 0 from OrderReturnItem i where i.orderReturn.orderId = :orderId and i.orderItemId = :orderItemId and i.orderReturn.status <> 'CANCELLED'")
 	boolean isOrderItemAlreadyRequested(@Param("orderId") String orderId, @Param("orderItemId") String orderItemId);
+
+	// --- Tổng quan admin (UC-18) ---
+	long countByStatus(ReturnStatus status);
+
+	long countByStatusAndUpdatedAtBefore(ReturnStatus status, java.time.Instant before);
+
+	/** Khiếu nại admin đã phân xử: kết quả cuối cùng luôn kèm ghi chú admin. */
+	long countByStatusInAndAdminNoteIsNotNull(List<ReturnStatus> statuses);
 }

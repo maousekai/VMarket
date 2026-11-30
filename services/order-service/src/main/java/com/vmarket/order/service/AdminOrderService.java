@@ -65,7 +65,10 @@ public class AdminOrderService {
 		if (order.getStatus() == OrderStatus.CANCELLED) {
 			throw ApiException.conflict("ORDER_ALREADY_CANCELLED", "Đơn hàng đã bị huỷ trước đó");
 		}
-		// Các trạng thái còn lại do bảng chuyển trạng thái quyết định (COMPLETED → 409).
+		if (order.getStatus() == OrderStatus.DELIVERY_FAILED
+				|| order.getStatus() == OrderStatus.RETURNED_TO_SELLER) {
+			throw ApiException.conflict("ORDER_IN_RETURN", "Đơn đang hoàn về shop, không thể huỷ");
+		}
 		OrderStatus previous = order.transitionTo(OrderStatus.CANCELLED);
 		Order saved = orderRepository.save(order);
 

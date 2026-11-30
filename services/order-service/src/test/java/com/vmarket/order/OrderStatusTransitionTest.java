@@ -176,12 +176,13 @@ class OrderStatusTransitionTest {
         assertState(id, OrderStatus.DELIVERED, PaymentStatus.PAID);
     }
 
-    @Test
-    void shippedToCancelled_onReturnedParcel_requestsRefundForPrepaidOrder() {
-        String id = order(OrderStatus.SHIPPED, "VNPAY", PaymentStatus.PAID);
+    @ParameterizedTest
+    @EnumSource(value = OrderStatus.class, names = {"PROCESSING", "SHIPPED", "DELIVERY_FAILED"})
+    void returnedParcelRequestsRefundForPrepaidOrder(OrderStatus before) {
+        String id = order(before, "VNPAY", PaymentStatus.PAID);
         deliveryEvent(id, "RETURNED");
-        assertState(id, OrderStatus.CANCELLED, PaymentStatus.REFUND_PENDING);
-        assertOneStatusEvent(OrderStatus.SHIPPED, OrderStatus.CANCELLED);
+        assertState(id, OrderStatus.RETURNED_TO_SELLER, PaymentStatus.REFUND_PENDING);
+        assertOneStatusEvent(before, OrderStatus.RETURNED_TO_SELLER);
     }
 
     // ---- DELIVERED ----
@@ -279,7 +280,8 @@ class OrderStatusTransitionTest {
             }
         }
         assertThat(allowed).doesNotContain(from);
-        if (from == OrderStatus.COMPLETED || from == OrderStatus.CANCELLED) {
+        if (from == OrderStatus.COMPLETED || from == OrderStatus.CANCELLED
+                || from == OrderStatus.RETURNED_TO_SELLER) {
             assertThat(allowed).isEmpty();
         }
     }

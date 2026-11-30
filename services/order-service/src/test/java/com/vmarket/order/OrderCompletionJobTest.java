@@ -59,7 +59,15 @@ class OrderCompletionJobTest {
 
 	@BeforeEach
 	void setup() {
+		// Other test classes share this Spring context and H2 database; start from empty tables.
+		cleanUp();
 		when(clock.instant()).thenReturn(Instant.parse("2026-11-06T12:00:00Z"));
+	}
+
+	private long outboxEventsFor(String orderId) {
+		return outboxRepository.findAll().stream()
+				.filter(e -> orderId.equals(e.getAggregateId()))
+				.count();
 	}
 
 	@AfterEach
@@ -109,7 +117,7 @@ class OrderCompletionJobTest {
 
 		Order updated = orderRepository.findById(order.getId()).orElseThrow();
 		assertThat(updated.getStatus()).isEqualTo(OrderStatus.COMPLETED);
-		assertThat(outboxRepository.count()).isEqualTo(1);
+		assertThat(outboxEventsFor(order.getId())).isEqualTo(1);
 	}
 
 	@Test
@@ -164,7 +172,7 @@ class OrderCompletionJobTest {
 
 		Order updated = orderRepository.findById(order.getId()).orElseThrow();
 		assertThat(updated.getStatus()).isEqualTo(OrderStatus.COMPLETED);
-		assertThat(outboxRepository.count()).isEqualTo(1);
+		assertThat(outboxEventsFor(order.getId())).isEqualTo(1);
 	}
 
 	@Test

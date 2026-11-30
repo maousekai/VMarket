@@ -17,7 +17,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.context.TestPropertySource;
 
 /**
- * Chạy Flyway THẬT (V1 → V15) trên H2 (MODE=PostgreSQL) và để Hibernate
+ * Chạy Flyway THẬT (V1 → V16) trên H2 (MODE=PostgreSQL) và để Hibernate
  * {@code ddl-auto: validate} đối chiếu entity với schema do migration sinh ra —
  * cùng khuôn với {@code FlywayMigrationTest} của auth-service / user-service /
  * shop-service.
@@ -44,14 +44,14 @@ class FlywayMigrationTest {
 	void migrations_applied_upToLatestVersion() {
 		var current = flyway.info().current();
 		assertThat(current).isNotNull();
-		assertThat(current.getVersion().getVersion()).isEqualTo("15");
-		assertThat(flyway.info().applied()).hasSize(15);
+		assertThat(current.getVersion().getVersion()).isEqualTo("16");
+		assertThat(flyway.info().applied()).hasSize(16);
 	}
 
 	@Test
-	void v15OnlyRenamesLegacyRefundMarkers() {
+	void v16OnlyRenamesLegacyRefundMarkers() {
 		var db = new DriverManagerDataSource("jdbc:h2:mem:refund-upgrade;MODE=PostgreSQL;DB_CLOSE_DELAY=-1", "sa", "");
-		Flyway.configure().dataSource(db).target("14").load().migrate();
+		Flyway.configure().dataSource(db).target("15").load().migrate();
 		var jdbc = new JdbcTemplate(db);
 		for (String state : new String[] {"PAID", "REFUNDED", "UNPAID"}) {
 			jdbc.update("""

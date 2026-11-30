@@ -122,6 +122,13 @@ public class Order extends BaseEntity {
 	@Column(name = "delivered_at")
 	private Instant deliveredAt;
 
+	/** Toa do diem giao chep tu dia chi luc dat hang (review PR 68, muc 4.10); co the null. */
+	@Column(name = "latitude")
+	private Double latitude;
+
+	@Column(name = "longitude")
+	private Double longitude;
+
 	/**
 	 * Lớp phòng thủ bổ sung cho các đường ghi không đi qua khoá dòng (PBL6-53).
 	 * Các luồng hiện tại đều tuần tự hoá bằng {@code PESSIMISTIC_WRITE} /
@@ -161,8 +168,8 @@ public class Order extends BaseEntity {
 	 * {@link OrderStatus} → {@link IllegalOrderTransitionException} (409).
 	 *
 	 * <p>Hệ quả trên trục thanh toán đi cùng: COD giao thành công thì coi như đã thu tiền
-	 * (UNPAID → PAID); huỷ đơn đã thu tiền thì đơn chờ hoàn tiền (PAID → REFUND_PENDING), khớp với
-	 * payment-service xử lý yêu cầu khi nhận {@code OrderStatusChanged(CANCELLED)}.
+	 * (UNPAID → PAID); đơn đã thu tiền chuyển sang chờ hoàn tiền (PAID → REFUND_PENDING) khi bị huỷ
+	 * hoặc hàng đã hoàn về shop. Payment-service xử lý hoàn tiền khi nhận sự kiện đổi trạng thái.
 	 *
 	 * @return trạng thái trước khi chuyển
 	 */
@@ -175,7 +182,8 @@ public class Order extends BaseEntity {
 		if (next == OrderStatus.DELIVERED && "COD".equals(paymentMethod)
 				&& paymentStatus == PaymentStatus.UNPAID) {
 			paymentStatus = PaymentStatus.PAID;
-		} else if (next == OrderStatus.CANCELLED && paymentStatus == PaymentStatus.PAID) {
+		} else if ((next == OrderStatus.CANCELLED || next == OrderStatus.RETURNED_TO_SELLER)
+				&& paymentStatus == PaymentStatus.PAID) {
 			markRefundPending();
 		}
 		return previous;
