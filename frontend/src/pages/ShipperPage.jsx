@@ -623,6 +623,7 @@ export default function ShipperPage() {
   const [pages, setPages] = useState(1)
   const [reloadKey, setReloadKey] = useState(0)
   const reload = useCallback(() => setReloadKey((key) => key + 1), [])
+  const [notice, setNotice] = useState('')
   const now = useMinuteClock()
 
   useEffect(() => {
@@ -686,6 +687,15 @@ export default function ShipperPage() {
   }, [reload])
 
   function onChanged(updated) {
+    // Chuyen vua ket thuc: bao ket qua ro rang (truoc day the bien mat ma khong co loi nao).
+    if (isTerminalStatus(updated.status)) {
+      const cod = Number(updated.codAmount || 0)
+      setNotice(
+        updated.status === 'DELIVERED'
+          ? `Đã giao thành công đơn ${shortOrderId(updated.orderId)}${cod > 0 ? ` · đã thu COD ${formatMoney(cod)}` : ''}. Chuyến đã chuyển sang “Đã kết thúc”.`
+          : `Đã trả hàng hoàn cho shop, đơn ${shortOrderId(updated.orderId)}. Chuyến đã chuyển sang “Đã kết thúc”.`,
+      )
+    }
     const replace = (previous) => ({
       ...previous,
       items: previous.items.map((item) => (item.id === updated.id ? updated : item)),
@@ -697,6 +707,7 @@ export default function ShipperPage() {
   const state = tab === 'active' ? active : done
   const visible =
     tab === 'active' ? active.items.filter((item) => !isTerminalStatus(item.status)) : done.items
+  const activeCount = active.items.filter((item) => !isTerminalStatus(item.status)).length
   const trackingCount = active.items.filter((item) =>
     ['PICKED_UP', 'IN_TRANSIT', 'RETURNING'].includes(item.status),
   ).length
@@ -721,6 +732,12 @@ export default function ShipperPage() {
 
       <BrowserGpsPanel trackingCount={trackingCount} />
 
+      {notice && (
+        <p className="account-notice account-notice--success" role="status">
+          {notice}
+        </p>
+      )}
+
       <div className="admin-users__tabs" role="group" aria-label="Lọc chuyến giao">
         {TABS.map(([value, label]) => (
           <button
@@ -731,7 +748,7 @@ export default function ShipperPage() {
             onClick={() => setTab(value)}
           >
             {label}
-            {value === 'active' && active.status === 'ready' && ` (${active.items.length})`}
+            {value === 'active' && active.status === 'ready' && ` (${activeCount})`}
           </button>
         ))}
       </div>

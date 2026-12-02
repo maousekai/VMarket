@@ -146,7 +146,7 @@ describe('CartPage', () => {
     renderWithCart(<CartPage />)
     const summary = await screen.findByRole('complementary', { name: 'Tóm tắt đơn hàng' })
     expect(within(summary).getByText(/0\s*₫/, { selector: 'strong' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Tiến hành đặt hàng/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Chọn sản phẩm để đặt hàng' })).toBeDisabled()
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Chọn Ly gốm' }))
     expect(within(summary).getByText(/120\.000/, { selector: 'strong' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Tiến hành đặt hàng (1)' })).toBeEnabled()

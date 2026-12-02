@@ -47,7 +47,17 @@ function VariantRow({ variant, index, errors, onChange, onRemove, canRemove, dis
             disabled={disabled}
             aria-invalid={Boolean(errors[`${prefix}.price`])}
             aria-describedby={`${base}-price`}
-            onChange={(event) => set({ price: event.target.value.replace(/[^\d]/g, '') })}
+            // Chi bo dau ngan cach nghin ("150.000"); dau am, chu cai... giu lai de bao loi,
+            // khong tu sua "-5000" thanh "5000" ma nguoi ban khong hay.
+            onChange={(event) =>
+              set({
+                // Chi dau nam giua chu so va dung truoc dung 3 chu so moi la ngan cach nghin;
+                // "150.5" giu nguyen de bao loi thay vi thanh 1505.
+                price: event.target.value
+                  .replace(/\s/g, '')
+                  .replace(/(?<=\d)[.,](?=\d{3}(?!\d))/g, ''),
+              })
+            }
           />
           <FieldError id={`${base}-price`} message={errors[`${prefix}.price`]} />
         </label>
@@ -59,7 +69,8 @@ function VariantRow({ variant, index, errors, onChange, onRemove, canRemove, dis
             disabled={disabled}
             aria-invalid={Boolean(errors[`${prefix}.stock`])}
             aria-describedby={`${base}-stock`}
-            onChange={(event) => set({ stock: event.target.value.replace(/[^\d]/g, '') })}
+            // Giu nguyen gia tri da go: "1.5" phai bao loi chu khong thanh 15.
+            onChange={(event) => set({ stock: event.target.value.replace(/\s/g, '') })}
           />
           {variant.reservedStock > 0 && (
             <small className="product-field__hint">

@@ -157,6 +157,25 @@ describe('SellerProductFormPage', () => {
     expect(createProduct).not.toHaveBeenCalled()
   })
 
+  it('flags a negative price and a decimal stock instead of rewriting them', async () => {
+    renderAt('/seller/products/new')
+    const price = await screen.findByLabelText('Giá bán (₫) *')
+    fireEvent.change(price, { target: { value: '-5000' } })
+    fireEvent.change(screen.getByLabelText('Tồn kho *'), { target: { value: '1.5' } })
+    expect(price).toHaveValue('-5000')
+    expect(screen.getByLabelText('Tồn kho *')).toHaveValue('1.5')
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng bán' }))
+    expect(await screen.findByText('Giá phải là số nguyên lớn hơn 0.')).toBeInTheDocument()
+    expect(screen.getByText('Tồn kho là số nguyên ≥ 0.')).toBeInTheDocument()
+    // Dau cham ngan cach nghin trong gia van duoc chap nhan.
+    fireEvent.change(price, { target: { value: '1.500.000' } })
+    expect(price).toHaveValue('1500000')
+    // Dau thap phan khong bi nuot: "150.5" giu nguyen de bao loi.
+    fireEvent.change(price, { target: { value: '150.5' } })
+    expect(price).toHaveValue('150.5')
+    expect(createProduct).not.toHaveBeenCalled()
+  })
+
   it('uploads an image and creates the product as a draft', async () => {
     uploadProductImage.mockResolvedValue({ url: 'https://cdn/new.jpg' })
     createProduct.mockResolvedValue({

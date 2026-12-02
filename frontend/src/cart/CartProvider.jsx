@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { isShipperOnly } from '../auth/navigation'
 import { useAuth } from '../auth/useAuth'
 import { getApiError } from '../services/api/apiClient'
 import {
@@ -18,7 +19,11 @@ const QUANTITY_DEBOUNCE_MS = 400
  */
 export function CartProvider({ children }) {
   const { session } = useAuth()
-  const userId = session?.status === 'ACTIVE' ? session.userId : null
+  // Admin va tai khoan chi lam shipper khong mua hang: khong goi /api/cart thua. Moi vai tro khac
+  // (buyer, seller...) van co gio.
+  const roles = session?.roles || []
+  const shopper = !roles.includes('ADMIN') && !isShipperOnly(roles)
+  const userId = session?.status === 'ACTIVE' && shopper ? session.userId : null
   const [state, setState] = useState({ status: 'idle', cart: null, error: null })
   const confirmed = useRef(null)
   const timers = useRef(new Map())

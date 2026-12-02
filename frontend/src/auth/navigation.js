@@ -38,4 +38,9 @@ export function safeReturnTo(candidate, roles = []) {
 export const isShipperOnly = (roles = []) =>
   roles.includes('SHIPPER') && !roles.includes('ADMIN') && !roles.includes('SELLER')
 
-export const home = (roles = []) => (isShipperOnly(roles) ? '/shipper' : '/')
+/** Trang mac dinh sau dang nhap: admin vao trang quan tri, shipper vao khu giao hang. Nguoi ban
+ * van la nguoi mua (BUYER + SELLER) nen o lai trang mua sam; kenh nguoi ban mo tu header. */
+export function home(roles = []) {
+  if (roles.includes('ADMIN')) return '/admin'
+  return isShipperOnly(roles) ? '/shipper' : '/'
+}

@@ -276,6 +276,11 @@ describe('ShipperPage', () => {
         codCollected: 150000,
       }),
     )
+    // Giao xong: bao ket qua va bo dem "Dang xu ly" khop danh sach (khong con dem chuyen da xong).
+    expect(await screen.findByRole('status')).toHaveTextContent('Đã giao thành công đơn')
+    expect(screen.getByRole('status')).toHaveTextContent('đã thu COD')
+    expect(screen.getByRole('button', { name: 'Đang xử lý (0)' })).toBeInTheDocument()
+    expect(screen.getByText('Chưa có chuyến nào cần giao.')).toBeInTheDocument()
   })
 
   it('does not send GPS from the browser until the shipper turns it on', async () => {

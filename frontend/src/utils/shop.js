@@ -12,14 +12,8 @@ export const shopStatusClass = {
   SUSPENDED: 'suspended',
 }
 
-export const orderStatusLabels = {
-  PENDING: 'Chờ xác nhận',
-  WAITING_PAYMENT: 'Chờ thanh toán',
-  PROCESSING: 'Đang xử lý',
-  SHIPPED: 'Đang giao',
-  DELIVERED: 'Đã giao',
-  CANCELLED: 'Đã hủy',
-}
+// Mot nguon nhan trang thai don duy nhat (truoc day thieu COMPLETED, DELIVERY_FAILED nen lo ma tieng Anh).
+export { ORDER_STATUS_LABELS as orderStatusLabels } from './order'
 
 const currency = new Intl.NumberFormat('vi-VN', {
   style: 'currency',

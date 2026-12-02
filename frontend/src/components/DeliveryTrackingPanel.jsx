@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import useDeliveryTracking from '../hooks/useDeliveryTracking'
 import { useReloadOnNotification } from '../notifications/events'
 import { getApiError } from '../services/api/apiClient'
@@ -61,6 +61,7 @@ export default function DeliveryTrackingPanel({
   audience = 'buyer',
   showHistory = true,
   orderStatus,
+  onStatusChange,
 }) {
   const [detail, setDetail] = useState({ status: 'loading', data: null, error: '' })
   const [route, setRoute] = useState([])
@@ -134,6 +135,26 @@ export default function DeliveryTrackingPanel({
   useEffect(() => {
     if (liveStatus && loadedStatus && liveStatus !== loadedStatus) setReloadKey((k) => k + 1)
   }, [liveStatus, loadedStatus])
+
+  // Kenh theo doi dong vi chuyen da ket thuc (co the khong kip nhan goi cuoi): tai lai mot lan.
+  const ended = live.connection === 'ended'
+  useEffect(() => {
+    if (ended) setReloadKey((k) => k + 1)
+  }, [ended])
+
+  // Bao trang cha tai lai don MOT lan moi khi trang thai server xac nhan doi (socket, ket thuc hay
+  // tai dinh ky deu dan toi day), de tieu de don khong dung o trang thai cu. Callback giu trong
+  // ref: nguoi goi truyen ham inline cung khong tao vong lap.
+  const onStatusChangeRef = useRef(onStatusChange)
+  useEffect(() => {
+    onStatusChangeRef.current = onStatusChange
+  })
+  const previousLoaded = useRef(loadedStatus)
+  useEffect(() => {
+    if (previousLoaded.current && loadedStatus && previousLoaded.current !== loadedStatus)
+      onStatusChangeRef.current?.()
+    previousLoaded.current = loadedStatus
+  }, [loadedStatus])
 
   const status = liveStatus || loadedStatus
   // Admin / shipper: ban do khi chuyen dang co GPS hoac da co hanh trinh.

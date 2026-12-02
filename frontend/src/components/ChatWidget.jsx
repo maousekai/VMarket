@@ -331,7 +331,7 @@ export default function ChatWidget() {
         onClick={() => setOpen(true)}
       >
         <span aria-hidden="true">💬</span>
-        Trợ lý
+        <span className="chat-launcher__label">Trợ lý</span>
       </button>
     )
   }

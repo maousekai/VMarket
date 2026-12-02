@@ -46,14 +46,16 @@ import EvidenceGallery from '../components/EvidenceGallery'
 const DISPUTE_MAX = 500
 
 // PBL6-33: trang thai van chuyen + ban do vi tri shipper theo thoi gian thuc.
-function DeliveryStatus({ orderId, status }) {
+function DeliveryStatus({ orderId, status, onStatusChange }) {
   if (
     !['PROCESSING', 'SHIPPED', 'DELIVERED', 'DELIVERY_FAILED', 'RETURNED_TO_SELLER'].includes(
       status,
     )
   )
     return null
-  return <DeliveryTrackingPanel orderId={orderId} orderStatus={status} />
+  return (
+    <DeliveryTrackingPanel orderId={orderId} orderStatus={status} onStatusChange={onStatusChange} />
+  )
 }
 
 /**
@@ -181,9 +183,10 @@ export default function OrderDetailPage() {
     ])
     setState({ status: 'ready', order, returns, payment, error: '' })
   }, [orderId])
+  const reload = useCallback(() => load().catch(() => {}), [load])
 
   // Co thong bao moi (vd shop xac nhan, da giao): tai lai trang thai don dang xem.
-  useReloadOnNotification(() => load().catch(() => {}))
+  useReloadOnNotification(reload)
 
   // Mo san hop thoai tra hang khi den tu trang chi tiet giao dich ("Yeu cau tra hang / hoan tien").
   const openedReturn = useRef(false)
@@ -318,7 +321,7 @@ export default function OrderDetailPage() {
         )}
         <section className="account-card order-detail__section" aria-label="Tiến trình">
           <OrderTimeline status={order.status} />
-          <DeliveryStatus orderId={order.id} status={order.status} />
+          <DeliveryStatus orderId={order.id} status={order.status} onStatusChange={reload} />
           {order.status === 'WAITING_PAYMENT' && order.paymentExpiresAt && (
             <p className="order-detail__hint">
               Thanh toán trước {formatDateTime(order.paymentExpiresAt)}, sau thời hạn này đơn sẽ tự
