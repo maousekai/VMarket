@@ -1,7 +1,8 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import './delivery.css'
+import { distanceMeters, matchTrail, roadRoute } from '../utils/roadRoute'
 
 // Trung tam mac dinh khi chua co diem GPS nao (Da Nang).
 const DEFAULT_CENTER = [16.0544, 108.2022]
@@ -13,8 +14,14 @@ const toLatLng = (point) =>
     ? [point.latitude, point.longitude]
     : null
 
+// Tinh lai duong bam duong khi co them it nhat MATCH_EVERY diem; duong du kien khi shipper di
+// them REROUTE_M met (tranh goi OSRM moi diem GPS).
+const MATCH_EVERY = 3
+const REROUTE_M = 40
+
 /**
- * Ban do Leaflet + OpenStreetMap: duong da di (route) va vi tri shipper hien tai.
+ * Ban do Leaflet + OpenStreetMap: duong da di bam theo duong bo (OSRM), duong du kien toi diem giao
+ * (net dut) va vi tri shipper hien tai.
  * Dung circleMarker (ve bang SVG) de khong phu thuoc anh marker mac dinh cua Leaflet.
  */
 export default function DeliveryMap({
@@ -27,6 +34,10 @@ export default function DeliveryMap({
   const mapRef = useRef(null)
   const layersRef = useRef(null)
   const followRef = useRef(true)
+  const [matched, setMatched] = useState(null)
+  const [planned, setPlanned] = useState(null)
+  const matchedCountRef = useRef(0)
+  const plannedFromRef = useRef(null)
 
   useEffect(() => {
     const map = L.map(containerRef.current, { zoomControl: true, attributionControl: true })
@@ -38,6 +49,12 @@ export default function DeliveryMap({
     })
     layersRef.current = {
       path: L.polyline([], { color: '#0670ce', weight: 4, opacity: 0.7 }).addTo(map),
+      planned: L.polyline([], {
+        color: '#0670ce',
+        weight: 4,
+        opacity: 0.6,
+        dashArray: '6 8',
+      }).addTo(map),
       marker: null,
       destination: null,
     }
@@ -52,10 +69,12 @@ export default function DeliveryMap({
     const map = mapRef.current
     const layers = layersRef.current
     if (!map || !layers) return
-    const points = route.map(toLatLng).filter(Boolean)
+    const raw = route.map(toLatLng).filter(Boolean)
     const current = toLatLng(position)
-    if (current && !points.some(([a, b]) => a === current[0] && b === current[1]))
-      points.push(current)
+    if (current && !raw.some(([a, b]) => a === current[0] && b === current[1])) raw.push(current)
+    // Uu tien duong da bam theo duong bo; chua co (hoac OSRM loi) thi ve duong tho.
+    const points = matched ? matched.map(toLatLng) : raw
+    if (matched && current) points.push(current)
     layers.path.setLatLngs(points)
     if (current) {
       if (!layers.marker) {
@@ -75,7 +94,43 @@ export default function DeliveryMap({
     } else if (points.length > 1) {
       map.fitBounds(L.latLngBounds(points), { padding: [24, 24] })
     }
-  }, [position, route])
+  }, [position, route, matched])
+
+  // Bam duong cho hanh trinh da di (OSRM map matching).
+  const trail = [...route, ...(toLatLng(position) ? [position] : [])]
+  const trailCount = trail.length
+  useEffect(() => {
+    if (trailCount < 2 || Math.abs(trailCount - matchedCountRef.current) < MATCH_EVERY) return
+    matchedCountRef.current = trailCount
+    let current = true
+    matchTrail(trail).then((points) => current && points && setMatched(points))
+    return () => {
+      current = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trailCount])
+
+  // Duong du kien theo duong bo tu shipper toi diem giao.
+  const plannedKey = [toLatLng(position), toLatLng(destination)].map((p) => p?.join(',')).join('|')
+  useEffect(() => {
+    if (!toLatLng(position) || !toLatLng(destination)) {
+      setPlanned(null)
+      return undefined
+    }
+    const from = plannedFromRef.current
+    if (from && distanceMeters(from, position) < REROUTE_M && planned) return undefined
+    plannedFromRef.current = position
+    let current = true
+    roadRoute(position, destination).then((result) => current && setPlanned(result))
+    return () => {
+      current = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plannedKey])
+
+  useEffect(() => {
+    layersRef.current?.planned.setLatLngs(planned ? planned.points.map(toLatLng) : [])
+  }, [planned])
 
   // Marker diem giao (review PR 68, muc 4.10): toa do nguoi mua chon khi luu dia chi.
   const destinationPoint = toLatLng(destination)
@@ -108,6 +163,12 @@ export default function DeliveryMap({
   return (
     <div className="delivery-map" role="region" aria-label={label}>
       <div ref={containerRef} className="delivery-map__canvas" />
+      {planned && (
+        <p className="delivery-map__eta" role="status">
+          Còn khoảng {Math.max(1, Math.round(planned.duration / 60))} phút ·{' '}
+          {(planned.distance / 1000).toFixed(1)} km theo đường đi
+        </p>
+      )}
       <button
         type="button"
         className="delivery-map__recenter"

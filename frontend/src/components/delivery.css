@@ -510,3 +510,18 @@
   border-color: #16a34a;
   background: #f0fdf4;
 }
+
+/* Duong du kien theo duong bo (OSRM): quang duong va thoi gian con lai. */
+.delivery-map__eta {
+  position: absolute;
+  left: 10px;
+  bottom: 24px;
+  z-index: 500;
+  margin: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
