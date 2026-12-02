@@ -304,6 +304,14 @@ order by s.id limit ? offset ?
         return shiftView(actor);
     }
 
+    /** Cot TIMESTAMP WITH TIME ZONE: PostgreSQL tra Timestamp, H2 tra OffsetDateTime. */
+    private static Instant instantOf(Object value) {
+        if (value instanceof Timestamp ts) return ts.toInstant();
+        if (value instanceof java.time.OffsetDateTime odt) return odt.toInstant();
+        if (value instanceof Instant instant) return instant;
+        return null;
+    }
+
     private Map<String, Object> shiftView(String actor) {
         Map<String, Object> s = repo.shipper(actor);
         Map<String, Object> counts =
@@ -319,10 +327,35 @@ order by s.id limit ? offset ?
                         .get(0);
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("onShift", Boolean.TRUE.equals(s.get("on_shift")));
-        Object changed = s.get("shift_changed_at");
-        view.put("shiftChangedAt", changed instanceof Timestamp ts ? ts.toInstant() : changed);
+        Instant changed = instantOf(s.get("shift_changed_at"));
+        view.put("shiftChangedAt", changed);
         view.put("unpickedTrips", ((Number) counts.get("unpicked")).intValue());
         view.put("activeTrips", ((Number) counts.get("picked")).intValue());
+        // Thong tin tai khoan cho tab "Tai khoan" cua app (khu phu trach theo ten co dau).
+        view.put("name", s.get("name"));
+        view.put("phone", s.get("phone"));
+        view.put("zone", rules.zoneName((String) s.get("district")));
+        // Tong ket ca: don da giao va tien COD da thu tu luc vao ca (de doi soat cuoi ca).
+        Map<String, Object> summary = new LinkedHashMap<>();
+        if (Boolean.TRUE.equals(s.get("on_shift")) && changed != null) {
+            Map<String, Object> done =
+                    DeliveryRepository.lowercaseKeys(
+                                    jdbc.queryForList(
+                                            "select count(*) as delivered, coalesce(sum(case when"
+                                                    + " payment_method='COD' then cod_amount else 0"
+                                                    + " end),0) as cod from delivery_assignments"
+                                                    + " where shipper_id=? and status='DELIVERED'"
+                                                    + " and updated_at >= ?",
+                                            actor,
+                                            Timestamp.from(changed)))
+                            .get(0);
+            summary.put("delivered", ((Number) done.get("delivered")).intValue());
+            summary.put("codCollected", ((Number) done.get("cod")).longValue());
+        } else {
+            summary.put("delivered", 0);
+            summary.put("codCollected", 0L);
+        }
+        view.put("summary", summary);
         return view;
     }
 

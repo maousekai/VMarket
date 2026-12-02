@@ -1045,6 +1045,34 @@ class DeliveryApiTest {
     }
 
     @Test
+    void shiftViewCarriesAccountInfoAndTheShiftSummary() throws Exception {
+        jdbc.update(
+                "update shippers set shift_changed_at=? where id=?",
+                java.sql.Timestamp.from(Instant.parse("2000-01-01T00:00:00Z")),
+                SHIPPER);
+        call(get("/api/delivery/shipper/shift"), SHIPPER, "SHIPPER", null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Shipper"))
+                .andExpect(jsonPath("$.phone").value("0901234567"))
+                .andExpect(jsonPath("$.zone").value("Hải Châu"))
+                .andExpect(jsonPath("$.summary.delivered").value(0))
+                .andExpect(jsonPath("$.summary.codCollected").value(0));
+        String id = handoff();
+        inTransit(id);
+        call(
+                        put("/api/delivery/shipper/assignments/{id}/status", id),
+                        SHIPPER,
+                        "SHIPPER",
+                        "{\"status\":\"DELIVERED\",\"codCollected\":125000}")
+                .andExpect(status().isOk());
+        call(get("/api/delivery/shipper/shift"), SHIPPER, "SHIPPER", null)
+                .andExpect(jsonPath("$.summary.delivered").value(1))
+                .andExpect(jsonPath("$.summary.codCollected").value(125000));
+        call(post("/api/delivery/shipper/shift/end"), SHIPPER, "SHIPPER", null)
+                .andExpect(jsonPath("$.summary.delivered").value(0));
+    }
+
+    @Test
     void manualAssignmentToAnOffShiftShipperNeedsAReason() throws Exception {
         offShift(SHIPPER);
         String id = handoff("WAITING_ASSIGNMENT");
