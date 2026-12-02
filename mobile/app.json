@@ -37,6 +37,20 @@
           "isAndroidBackgroundLocationEnabled": true,
           "isAndroidForegroundServiceEnabled": true
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "VMarket dùng ảnh bạn chọn để tìm sản phẩm tương đồng.",
+          "cameraPermission": "VMarket dùng camera để chụp sản phẩm và tìm món tương đồng.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#0670CE"
+        }
       ]
     ],
     "backgroundColor": "#F9FAFB"

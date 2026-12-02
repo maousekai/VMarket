@@ -1,22 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AppState, Linking } from 'react-native'
 import * as Location from 'expo-location'
-import { useAuth } from '../auth/AuthProvider'
-import { Body, Button, Card, Heading, Lines, Notice, Screen } from '../components/ui'
-import { stopTracking } from './locationTracking'
+import { Body, Button, Card, Heading, Notice, Screen } from '../components/ui'
 import { useShipper } from './ShipperProvider'
 import TrackingBanner, { BACKGROUND_HELP, openLocationSettings } from './TrackingBanner'
 
 /**
  * Tab "Vi tri" (frame 3.18 quyen GPS, 3.21 bi tu choi, 3.22 mat ket noi): trang thai chia se vi tri,
- * huong dan chay nen tren cac ROM chan tac vu nen, va tai khoan / dang xuat cua shipper.
+ * huong dan chay nen tren cac ROM chan tac vu nen. Tai khoan / dang xuat o tab "Tai khoan".
  */
 export default function LocationScreen() {
-  const { session, logout } = useAuth()
   const { tracking, load } = useShipper()
   const [permission, setPermission] = useState(null)
   const [servicesOn, setServicesOn] = useState(true)
-  const [signingOut, setSigningOut] = useState(false)
 
   const check = useCallback(async () => {
     const result = await Location.getForegroundPermissionsAsync().catch(() => null)
@@ -36,13 +32,6 @@ export default function LocationScreen() {
     const result = await Location.requestForegroundPermissionsAsync().catch(() => null)
     setPermission(result?.status || 'denied')
     if (result?.status === 'granted') load()
-  }
-
-  async function signOut() {
-    setSigningOut(true)
-    // Khong de GPS tiep tuc chay nen sau khi shipper dang xuat.
-    await stopTracking().catch(() => {})
-    await logout()
   }
 
   return (
@@ -91,10 +80,6 @@ export default function LocationScreen() {
         variant="secondary"
         onPress={() => Linking.openSettings()}
       />
-      <Card title="Tài khoản">
-        <Lines lines={[session?.username || null, session?.email || null, 'Người giao hàng']} />
-      </Card>
-      <Button title="Đăng xuất" variant="secondary" loading={signingOut} onPress={signOut} />
     </Screen>
   )
 }

@@ -140,10 +140,42 @@ export const deleteAddress = async (addressId) => {
 export const setDefaultAddress = async (addressId) =>
   (await client.put(`${addressesUrl}/${enc(addressId)}/default`, null, keyed())).data
 
+// ---------------------------------------------------------------- AI: tim bang anh, tro ly
+
+export const IMAGE_SEARCH_MAX_BYTES = 10_000_000
+
+/** Tim san pham tuong dong theo anh (ai-search-service): [{id, name, minPrice, maxPrice, matchedImageUrl, imageUrls, similarity}]. */
+export async function searchByImage({ uri, mimeType, fileName }, { signal } = {}) {
+  const body = new FormData()
+  body.append('file', { uri, type: mimeType || 'image/jpeg', name: fileName || 'photo.jpg' })
+  const { data } = await client.post('/api/ai/search/image', body, {
+    params: { limit: 20 },
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 30_000,
+    signal,
+  })
+  return Array.isArray(data?.results) ? data.results : []
+}
+
+/** Tro ly VMarket (chatbot-service): {conversationId, reply, sources[], handoff, loginRequired}. */
+export const sendChatMessage = async ({ message, conversationId = null }) =>
+  (
+    await client.post(
+      '/api/ai/chat/messages',
+      { message: message.trim(), conversationId: conversationId || null },
+      { timeout: 30_000 },
+    )
+  ).data
+
+export const CHAT_HANDOFF_MESSAGE = 'Tôi muốn gặp nhân viên hỗ trợ'
+
 // ---------------------------------------------------------------- thong bao
 
 export const listNotifications = async ({ page = 0, size = 20 } = {}, signal) =>
   (await client.get('/api/notifications', { params: { page, size }, signal })).data
+
+export const getUnreadCount = async () =>
+  (await client.get('/api/notifications/unread-count')).data?.count ?? 0
 
 export const markNotificationRead = async (id) =>
   (await client.patch(`/api/notifications/${enc(id)}/read`)).data

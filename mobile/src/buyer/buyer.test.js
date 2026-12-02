@@ -369,7 +369,8 @@ describe('notifications and theme', () => {
   it('maps order links to the order detail screen', () => {
     expect(notificationTarget('/orders/abc123', 'buyer')).toBe('/orders/abc123')
     expect(notificationTarget('/seller/orders', 'buyer')).toBe('')
-    expect(notificationTarget('/orders/abc', 'shipper')).toBe('')
+    // Shipper: moi thong bao (vd. vua duoc phan cong) mo danh sach chuyen.
+    expect(notificationTarget('/orders/abc', 'shipper')).toBe('/')
   })
 
   it('draws cards with the dark palette when the device uses dark mode', async () => {

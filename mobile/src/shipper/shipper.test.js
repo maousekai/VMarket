@@ -119,7 +119,7 @@ describe('assigned trips list', () => {
   it('hides the buyer address and COD while returning the parcel', async () => {
     listMyAssignments.mockResolvedValue([trip({ status: 'RETURNING' })])
     await renderList()
-    expect(await screen.findByText(/Hoàn hàng/)).toBeTruthy()
+    expect(await screen.findByText(/#.* · Hoàn hàng/)).toBeTruthy()
     expect(screen.queryByText(/COD/)).toBeNull()
     expect(screen.queryByText('1 Bạch Đằng, Đà Nẵng')).toBeNull()
   })

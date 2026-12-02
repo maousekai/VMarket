@@ -43,6 +43,28 @@ Cách app xử lý:
 Hướng dẫn cho shipper khi demo: để app mở trong lúc giao. Muốn GPS chạy khi tắt màn hình thì cần một
 module native gửi vị trí ngay trong foreground service, không qua JobScheduler. Phần này chưa làm.
 
+### Đường đi trên bản đồ
+
+Trước đây bản đồ nối thẳng các điểm GPS thô. GPS điện thoại lệch vài chục mét, nên đường vẽ đi "xà
+quằn" và cắt ngang nhà, không bám đường như Google Maps. Cách làm hiện tại:
+
+- **App shipper:** bỏ các điểm có sai số trên 50 m trước khi gửi (`MAX_ACCURACY_M`).
+- **Bản đồ (web và app):** vẽ đường dự kiến từ shipper tới điểm giao theo đường bộ thật bằng OSRM
+  (dữ liệu OpenStreetMap), nét đứt, kèm thời gian và quãng đường còn lại.
+- **Bản đồ web:** hành trình đã đi được "bám đường" bằng OSRM map matching.
+- **Khi OSRM lỗi:** quay về đường thô như cũ.
+- **Cấu hình:** `EXPO_PUBLIC_OSRM_URL` (app) và `VITE_OSRM_URL` (web). Mặc định dùng máy chủ demo
+  công khai, có giới hạn tần suất; tọa độ được gửi tới máy chủ này.
+
+### Thông báo
+
+App đọc thông báo mới mỗi 30 giây và khi quay lại foreground, rồi hiện thông báo hệ thống bằng
+`expo-notifications` (local notification). Bấm vào thông báo sẽ mở đúng màn. Chuông trên header hiện
+số chưa đọc. Shipper được phân công chuyến mới thì danh sách chuyến tự tải lại.
+
+Giới hạn: khi app bị tắt hẳn thì không nhận được thông báo. Muốn có push thật cần FCM (dự án Firebase
+và `google-services.json` trên EAS) cùng một service gửi Expo push. Phần này chưa làm.
+
 ### Chế độ tối
 
 App có theme sáng và tối thật (`src/theme`, theo `useColorScheme`). Theme Android là `DayNight` với

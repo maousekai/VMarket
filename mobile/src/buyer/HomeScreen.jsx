@@ -6,8 +6,8 @@ import { Body, Button, Card, Field, Heading, Loading, Notice, Screen } from '../
 import ProductCard from './ProductCard'
 
 /**
- * Trang chu nguoi mua (frame 3.2): o tim kiem, Thong bao, khoi kham pha, san pham ban chay. Tim
- * bang anh va tro ly AI duoc luoc bo (review PR 68 lan 4) nen khong hien nut.
+ * Trang chu nguoi mua (frame 3.2): o tim kiem, tim bang anh, khoi kham pha, san pham ban chay, tro
+ * ly VMarket. Thong bao mo tu chuong tren header.
  */
 export default function HomeScreen() {
   const [keyword, setKeyword] = useState('')
@@ -42,7 +42,12 @@ export default function HomeScreen() {
         returnKeyType="search"
         onSubmitEditing={search}
       />
-      <Button title="Thông báo" variant="secondary" onPress={() => router.push('/notifications')} />
+      {/* Thong bao da len chuong tren header; them tim bang anh va tro ly theo Figma (3.2). */}
+      <Button
+        title="Tìm bằng ảnh"
+        variant="secondary"
+        onPress={() => router.push('/image-search')}
+      />
       <Heading>Chọn hàng địa phương</Heading>
       <Body muted>Đặc sản · Hải sản · Đồ dùng mỗi ngày</Body>
       <Card
@@ -66,6 +71,11 @@ export default function HomeScreen() {
       {state.items.map((product) => (
         <ProductCard key={product.id} product={product} />
       ))}
+      <Button
+        title="Hỏi trợ lý VMarket"
+        variant="secondary"
+        onPress={() => router.push('/assistant')}
+      />
     </Screen>
   )
 }

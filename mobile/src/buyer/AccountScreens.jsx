@@ -187,8 +187,8 @@ export function ProfileScreen() {
   )
 }
 
-/** Doi mat khau (frame 3.51). */
-export function PasswordScreen() {
+/** Doi mat khau (frame 3.51); dung chung cho nguoi mua va shipper. */
+export function PasswordScreen({ role = 'buyer' }) {
   const [values, setValues] = useState({ current: '', next: '', confirm: '' })
   const [result, setResult] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -212,7 +212,11 @@ export function PasswordScreen() {
   }
 
   return (
-    <Screen title="Đổi mật khẩu" footer={<BuyerNav active="account" />}>
+    <Screen
+      title="Đổi mật khẩu"
+      role={role}
+      footer={role === 'buyer' ? <BuyerNav active="account" /> : null}
+    >
       <Field
         label="Mật khẩu hiện tại"
         secure

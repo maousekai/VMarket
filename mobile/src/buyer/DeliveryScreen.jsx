@@ -19,6 +19,19 @@ import DeliveryMap from './DeliveryMap'
 import useBuyerDelivery from './useBuyerDelivery'
 
 const STALE_MS = 2 * 60_000
+
+/**
+ * Nguoi mua thay nhieu trang thai noi bo duoi cung mot nhan (vd. cho phan cong va da phan cong deu
+ * la "Dang chuan bi hang"): gop cac dong lien tiep cung nhan, giu lan dau.
+ */
+export function collapseHistory(history, label) {
+  return history.filter(
+    (entry, index) =>
+      index === 0 ||
+      label(entry.status) !== label(history[index - 1].status) ||
+      Boolean(entry.public_reason),
+  )
+}
 const time = new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false })
 
 /**
@@ -58,10 +71,13 @@ export default function DeliveryScreen({ orderId }) {
             {!showMap && !['DELIVERED', 'RETURNED'].includes(assignment.status) ? (
               <Body muted>Bản đồ hiển thị khi shipper đã lấy hàng và đang giao tới bạn.</Body>
             ) : null}
-            <Badge
-              label={state.live ? 'Trực tiếp' : 'Đang kết nối'}
-              tone={state.live ? 'success' : 'info'}
-            />
+            {/* Chi co ket noi truc tiep khi da co ban do (shipper da lay hang). */}
+            {showMap ? (
+              <Badge
+                label={state.live ? 'Trực tiếp' : 'Đang kết nối'}
+                tone={state.live ? 'success' : 'info'}
+              />
+            ) : null}
           </Card>
           {showMap && (
             <>
@@ -97,7 +113,7 @@ export default function DeliveryScreen({ orderId }) {
           {history.length > 0 && (
             <Card title="Hành trình">
               <Lines
-                lines={history.map((entry) =>
+                lines={collapseHistory(history, status).map((entry) =>
                   [
                     displayDate(entry.occurred_at),
                     status(entry.status),

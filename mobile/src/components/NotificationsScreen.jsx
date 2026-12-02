@@ -4,20 +4,16 @@ import { router } from 'expo-router'
 import { getApiError } from '../api/client'
 import { listNotifications, markAllNotificationsRead, markNotificationRead } from '../api/shopApi'
 import { displayDate } from '../deliveryStatus'
+import { notificationTarget, useNotificationCenter } from '../notifications/NotificationCenter'
 import { makeStyles, radius, spacing, type } from '../theme'
 import { Body, Button, Caption, Loading, Notice, Screen } from './ui'
 
-/** Link cua Notification Service -> man trong app ("/orders/<id>" -> chi tiet don). */
-export function notificationTarget(link, role) {
-  if (!link || typeof link !== 'string') return ''
-  const orderId = /^\/orders\/([A-Za-z0-9_-]+)/.exec(link)?.[1]
-  if (role === 'shipper') return link.startsWith('/shipper') ? '/' : ''
-  return orderId ? `/orders/${orderId}` : ''
-}
-
 /** Thong bao trong app (frame 3.94 nguoi mua, 3.95 shipper). */
+export { notificationTarget }
+
 export default function NotificationsScreen({ role = 'buyer' }) {
   const styles = useStyles()
+  const center = useNotificationCenter()
   const [state, setState] = useState({ items: [], page: 0, more: false, loading: true, error: '' })
   const request = useRef(null)
 
@@ -58,7 +54,9 @@ export default function NotificationsScreen({ role = 'buyer' }) {
         ...previous,
         items: previous.items.map((row) => (row.id === item.id ? { ...row, read: true } : row)),
       }))
-      markNotificationRead(item.id).catch(() => {})
+      markNotificationRead(item.id)
+        .then(center.refresh)
+        .catch(() => {})
     }
     const target = notificationTarget(item.link, role)
     if (target) router.push(target)
@@ -67,6 +65,7 @@ export default function NotificationsScreen({ role = 'buyer' }) {
   async function readAll() {
     try {
       await markAllNotificationsRead()
+      center.refresh()
       setState((previous) => ({
         ...previous,
         items: previous.items.map((row) => ({ ...row, read: true })),

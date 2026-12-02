@@ -24,6 +24,7 @@ import {
 } from '../components/ui'
 import { makeStyles, spacing } from '../theme'
 import { formatPrice, lineName, useProductLookup, useShopLookup } from './catalog'
+import { setCartCount } from './cartCount'
 import { setCheckout, useCheckout } from './checkoutStore'
 
 export const formatAddress = (address) =>
@@ -82,14 +83,23 @@ export default function CartScreen() {
   const items = groups.flatMap((group) => group.items)
   const products = useProductLookup(items.map((item) => item.productId))
   const shops = useShopLookup(groups.map((group) => group.shopId))
-  const address = pickAddress(state.addresses, checkout.addressId)
+  const addressFailed = state.addresses === null
+  const address = pickAddress(state.addresses || [], checkout.addressId)
   const total = items.reduce((sum, item) => sum + Number(item.lineTotal || 0), 0)
 
   const load = useCallback(async () => {
     setState((previous) => ({ ...previous, loading: true, error: '' }))
     try {
-      const [cart, addresses] = await Promise.all([getCart(), listMyAddresses().catch(() => [])])
-      setState({ loading: false, cart, addresses: addresses || [], error: '' })
+      // Khong nuot loi so dia chi: truoc day loi mang bi bao nham la "Chua co dia chi".
+      const [cart, addresses] = await Promise.all([
+        getCart(),
+        listMyAddresses().then(
+          (list) => list || [],
+          () => null,
+        ),
+      ])
+      setCartCount(cart?.totalQuantity)
+      setState({ loading: false, cart, addresses, error: '' })
     } catch (failure) {
       setState((previous) => ({ ...previous, loading: false, error: getApiError(failure).message }))
     }
@@ -107,6 +117,7 @@ export default function CartScreen() {
     try {
       const cart = await action()
       setState((previous) => ({ ...previous, cart: cart?.groups ? cart : previous.cart }))
+      if (cart?.groups) setCartCount(cart.totalQuantity)
       if (!cart?.groups) await load()
       setIssues([])
     } catch (failure) {
@@ -200,6 +211,8 @@ export default function CartScreen() {
           <Label>Địa chỉ nhận hàng</Label>
           {address ? (
             <Choice value={formatAddress(address)} />
+          ) : addressFailed ? (
+            <Notice tone="danger">Chưa tải được sổ địa chỉ. Kéo xuống để tải lại.</Notice>
           ) : (
             <Notice tone="warning">Chưa có địa chỉ nhận hàng. Thêm địa chỉ để đặt hàng.</Notice>
           )}

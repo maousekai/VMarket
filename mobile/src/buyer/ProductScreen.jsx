@@ -17,6 +17,7 @@ import {
 } from '../components/ui'
 import { makeStyles, radius, spacing } from '../theme'
 import BuyerNav from './BuyerNav'
+import { refreshCartCount } from './cartCount'
 import { formatPrice, priceRange, productImage, useShopLookup, variantLabel } from './catalog'
 
 const MAX_QUANTITY = 999
@@ -79,6 +80,7 @@ export default function ProductScreen({ productId }) {
         quantity,
       })
       setResult({ tone: 'success', message: 'Đã thêm vào giỏ hàng.' })
+      refreshCartCount()
     } catch (failure) {
       setResult({ tone: 'danger', message: getApiError(failure).message })
     } finally {

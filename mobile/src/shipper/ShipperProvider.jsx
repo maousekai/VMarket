@@ -10,6 +10,12 @@ const ShipperContext = createContext(null)
 const KEEP_AWAKE_TAG = 'vmarket-shipper-trip'
 /** Dang co chuyen can GPS ma server khong nhan diem nao trong khoang nay -> canh bao. */
 export const GPS_STALL_MS = 90_000
+/** Tu lam moi danh sach chuyen khi app dang mo (danh sach loi mobile, muc 7). */
+export const REFRESH_MS = 30_000
+
+/** Dau van tay cua danh sach: chi doi khi them / bot chuyen hoac chuyen doi trang thai / version. */
+const fingerprint = (items) =>
+  (items || []).map((item) => `${item.id}:${item.status}:${item.version}`).join('|')
 
 /**
  * Du lieu chung cua phan he shipper: chuyen dang xu ly (scope=active), dong bo GPS va giu man hinh
@@ -20,17 +26,19 @@ export function ShipperProvider({ children }) {
   const [state, setState] = useState({ status: 'loading', items: [], error: '', revision: 0 })
   const request = useRef(0)
 
-  const load = useCallback(async () => {
+  // `quiet`: lam moi dinh ky - giu nguyen revision (khong khoi dong lai GPS) neu khong co gi doi.
+  const load = useCallback(async ({ quiet = false } = {}) => {
     const current = ++request.current
     try {
       const items = await listMyAssignments({ scope: 'active' })
       if (current !== request.current) return
-      setState((previous) => ({
-        status: 'ready',
-        items,
-        error: '',
-        revision: previous.revision + 1,
-      }))
+      setState((previous) => {
+        const same =
+          quiet && previous.status === 'ready' && fingerprint(previous.items) === fingerprint(items)
+        return same
+          ? previous
+          : { status: 'ready', items, error: '', revision: previous.revision + 1 }
+      })
     } catch (failure) {
       if (current !== request.current) return
       const error = getApiError(failure)
@@ -51,7 +59,11 @@ export function ShipperProvider({ children }) {
     const subscription = AppState.addEventListener('change', (next) => {
       if (next === 'active') load()
     })
+    const timer = setInterval(() => {
+      if (AppState.currentState !== 'background') load({ quiet: true })
+    }, REFRESH_MS)
     return () => {
+      clearInterval(timer)
       subscription.remove()
       request.current += 1
     }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, Text, View } from 'react-native'
 import { getApiError } from '../api/client'
-import { endShift, getShift, startShift } from '../api/deliveryApi'
+import { endShift, formatMoney, getShift, startShift } from '../api/deliveryApi'
 import { Button, Notice } from '../components/ui'
 import { makeStyles, radius, spacing, type } from '../theme'
 
@@ -64,6 +64,12 @@ export default function ShiftBar({ revision, onChanged }) {
             ? `Đang nhận đơn mới${shift.shiftChangedAt ? ` · vào ca lúc ${timeFormat.format(new Date(shift.shiftChangedAt))}` : ''}`
             : 'Bạn đang ngoài ca, sẽ không được giao đơn mới.'}
         </Text>
+        {/* Tong ket ca de doi soat cuoi ca (danh sach loi mobile, muc 13). */}
+        {onShift && shift.summary ? (
+          <Text style={styles.subtitle}>
+            {`Trong ca: đã giao ${shift.summary.delivered} đơn · COD đã thu ${formatMoney(shift.summary.codCollected)}`}
+          </Text>
+        ) : null}
         {error ? <Notice tone="danger">{error}</Notice> : null}
       </View>
       {shift ? (

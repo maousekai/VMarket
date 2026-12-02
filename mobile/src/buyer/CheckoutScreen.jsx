@@ -10,6 +10,7 @@ import {
 } from '../api/shopApi'
 import { Body, Button, Caption, Card, Lines, Loading, Notice, Screen } from '../components/ui'
 import BuyerNav from './BuyerNav'
+import { refreshCartCount } from './cartCount'
 import { formatAddress, pickAddress } from './CartScreen'
 import { formatPrice, useShopLookup } from './catalog'
 import { useCheckout } from './checkoutStore'
@@ -58,6 +59,7 @@ export default function CheckoutScreen() {
       const orders = await checkoutOrders(body, attempt.current.key)
       const ids = (orders || []).map((order) => order.id)
       attempt.current = null
+      refreshCartCount()
       if (cod) router.replace({ pathname: '/order-success', params: { ids: ids.join(',') } })
       else
         router.replace({

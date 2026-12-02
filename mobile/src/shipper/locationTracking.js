@@ -77,8 +77,16 @@ const CONFLICT = 'Một thiết bị hoặc trình duyệt khác đang chia sẻ
 const REVOKED = 'Bạn không còn quyền chia sẻ vị trí cho chuyến này.'
 const ACCESS_ERRORS = new Set(['FORBIDDEN', 'SHIPPER_INACTIVE', 'ACCOUNT_SUSPENDED'])
 
+/**
+ * Diem co sai so lon hon muc nay (met) bi bo qua: GPS vua bat, trong nha hoac sat nha cao tang
+ * thuong lech vai chuc met, lam duong di tren ban do nguoi mua "nhay" ngang nha cua.
+ */
+export const MAX_ACCURACY_M = 50
+
 /** Gửi một điểm cho các chuyến đang chạy qua API theo lô. */
 export async function pushLocation(coords, now = Date.now()) {
+  if (Number.isFinite(coords?.accuracy) && coords.accuracy > MAX_ACCURACY_M)
+    return { sent: false, imprecise: true }
   if (now - lastSentAt < MIN_GAP_MS) return { sent: false }
   const revision = trackingRevision
   const ids = await readIds()
