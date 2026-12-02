@@ -61,6 +61,24 @@ class GatewayErrorControllerTest {
 	}
 
 	@Test
+	void directRequestToErrorPathIsNotFound() {
+		ResponseEntity<Map<String, Object>> response = controller.error(new MockHttpServletRequest("GET", "/error"));
+
+		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+		assertThat(error(response)).containsEntry("code", "NOT_FOUND");
+	}
+
+	@Test
+	void statusCodesKeepMatchingCodes() {
+		assertThat(error(controller.error(failed(401, null)))).containsEntry("code", "UNAUTHORIZED");
+		assertThat(error(controller.error(failed(403, null)))).containsEntry("code", "FORBIDDEN");
+		assertThat(error(controller.error(failed(429, null)))).containsEntry("code", "RATE_LIMITED");
+		ResponseEntity<Map<String, Object>> badGateway = controller.error(failed(502, null));
+		assertThat(badGateway.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
+		assertThat(error(badGateway)).containsEntry("code", "INTERNAL_ERROR");
+	}
+
+	@Test
 	void unknownRouteKeepsItsStatus() {
 		ResponseEntity<Map<String, Object>> response = controller.error(failed(404, null));
 

@@ -41,6 +41,22 @@ class AccentInsensitivePatternTest {
 	}
 
 	@Test
+	void nonVietnameseScriptsStillMatchLikeBefore() {
+		assertThat(matches("한국", "라면 한국 매운맛")).isTrue();
+		assertThat(matches("ガ", "ガラス")).isTrue();
+		assertThat(matches("☕", "Cà phê ☕ sáng")).isTrue();
+	}
+
+	@Test
+	void longKeywordsAreCappedAndControlCharactersDropped() {
+		String longKeyword = "a".repeat(5000);
+		assertThat(AccentInsensitivePattern.compile(longKeyword).pattern().length()).isLessThan(8000);
+		// Ky tu dieu khien thanh dau cach, khong lot vao regex gui MongoDB.
+		assertThat(AccentInsensitivePattern.compile("ca\u0000phe").pattern()).doesNotContain("\u0000");
+		assertThat(matches("ca\u0000phe", "cà phê")).isTrue();
+	}
+
+	@Test
 	void regexMetacharactersAreLiteral() {
 		assertThat(matches("a.b", "axb")).isFalse();
 		assertThat(matches("(1+1)", "Combo (1+1) ưu đãi")).isTrue();
