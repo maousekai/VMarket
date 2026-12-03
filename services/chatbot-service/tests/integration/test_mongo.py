@@ -106,6 +106,37 @@ class MongoChecks(unittest.TestCase):
         self.assertEqual([m["content"] for m in seen[::2]], [f"hỏi {number}" for number in range(101)])
         self.assertEqual(len({m["id"] for m in seen}), 202)
 
+    def test_context_ratings_insights_and_ticket_lifecycle(self):
+        self.store.ensure_indexes()
+        answer = {"reply": "đơn của bạn", "intent": "order_lookup", "sources": [],
+                  "actions": [{"type": "open_order", "label": "Xem đơn", "orderId": "o1"}],
+                  "suggestions": ["Hủy đơn"], "context": {"orderIds": ["o1", "o2"]}}
+        conversation, reply_id = self.store.append_exchange("alice", "d" * 32, "đơn của tôi", answer, True)
+        self.assertEqual(self.store.context("alice", conversation), {"orderIds": ["o1", "o2"]})
+        self.assertEqual(self.store.context("bob", conversation), {})
+        saved = self.store.message_page("alice", conversation, 10)[0][-1]
+        self.assertEqual(saved["actions"][0]["orderId"], "o1")
+
+        self.assertFalse(self.store.rate("bob", reply_id, "down"))
+        self.assertTrue(self.store.rate("alice", reply_id, "down", "chưa đúng"))
+        self.store.record_unanswered("Có bán  xe máy không?")
+        self.store.record_unanswered("có bán xe máy không?")
+        top, disliked, counts = self.store.insights()
+        self.assertEqual((top[0]["count"], counts), (2, {"up": 0, "down": 1}))
+        self.assertEqual(disliked[0]["question"], "đơn của tôi")
+
+        ticket, _ = self.store.open_ticket("alice", conversation, "cần hỗ trợ")
+        self.assertIsNone(self.store.ticket(ticket["_id"], "bob"))
+        answered = self.store.reply_ticket(ticket["_id"], "admin", "Đã xử lý", False)
+        self.assertEqual((answered["status"], len(answered["replies"])), ("ANSWERED", 1))
+        self.assertEqual([t["_id"] for t in self.store.list_tickets(status="ANSWERED")], [ticket["_id"]])
+        self.assertIsNone(self.store.close_ticket(ticket["_id"], "bob"))
+        self.assertEqual(self.store.close_ticket(ticket["_id"], "alice")["status"], "CLOSED")
+        self.assertIsNone(self.store.reply_ticket(ticket["_id"], "admin", "thêm", False))
+        reopened, created = self.store.open_ticket("alice", conversation, "lại cần hỗ trợ")
+        self.assertTrue(created)
+        self.assertNotEqual(reopened["_id"], ticket["_id"])
+
     def test_tickets_of_a_conversation(self):
         self.store.ensure_indexes()
         ticket, created = self.store.open_ticket("alice", "e" * 32, "gặp nhân viên")
