@@ -5,7 +5,7 @@ import uuid
 
 from diagnostics import log_failure
 from knowledge import normalize
-from orders import order_intent
+from orders import order_intent, short_code
 from schemas import ChatError
 
 HANDOFF = re.compile(r"nhan vien|tu van vien|ho tro vien|nguoi that|gap nguoi|noi chuyen voi nguoi|tao phieu"
@@ -27,6 +27,17 @@ def small_talk(message):
     if len(words) <= 6 and THANKS.search(" ".join(words)):
         return "Rất vui được hỗ trợ bạn. Bạn cần gì thêm cứ nhắn mình nhé!"
     return None
+
+
+# Muc D: goi y cau hoi tiep theo theo y dinh vua tra loi.
+SUGGESTIONS = {
+    "order_lookup": ["Đơn gần nhất giao đến đâu rồi?", "Đơn đã thanh toán bị hủy thì hoàn tiền thế nào?",
+                     "Gặp nhân viên hỗ trợ"],
+    "answer": ["Phí ship bao nhiêu?", "Chính sách đổi trả thế nào?", "Đơn hàng của tôi đâu rồi?"],
+    "small_talk": ["Đơn hàng của tôi đâu rồi?", "Phí ship bao nhiêu?", "Tìm áo thun dưới 200k"],
+    "out_of_scope": ["Trợ lý VMarket làm được gì?", "Chính sách đổi trả thế nào?", "Gặp nhân viên hỗ trợ"],
+    "handoff": ["Đơn hàng của tôi đâu rồi?", "Chính sách đổi trả thế nào?"],
+}
 
 
 def source_of(chunk):
@@ -62,17 +73,20 @@ class ChatService:
                 # The answer is already computed; losing one history entry beats failing the turn.
                 log_failure("chat_history_failed", error)
                 conversation_id = None if created else conversation_id
+        answer.pop("context", None)
         return {"conversationId": conversation_id, "messageId": message_id, **answer}
 
     async def answer(self, identity, message, conversation_id, created):
         if HANDOFF.search(" ".join(normalize(message))):
             return await self.handoff(identity, message, conversation_id)
         asks_order, order_id = order_intent(message)
-        if asks_order:
+        code = None if order_id else short_code(message)
+        if asks_order or code:
             if identity is None:
                 return result("order_lookup", "Bạn vui lòng đăng nhập để mình tra cứu đơn hàng của bạn nhé.",
                               login_required=True)
-            return result("order_lookup", await self.orders.answer(identity, order_id))
+            text, actions, context = await self.orders.lookup(identity, order_id, code)
+            return result("order_lookup", text, actions=actions, context=context)
         greeting = small_talk(message)
         if greeting:
             return result("small_talk", greeting)
@@ -130,6 +144,16 @@ class ChatService:
                       handoff=True, ticket_id=ticket["_id"])
 
 
-def result(intent, reply, sources=(), handoff=False, ticket_id=None, login_required=False):
-    return {"reply": reply, "intent": intent, "sources": list(sources),
-            "handoff": {"suggested": handoff, "ticketId": ticket_id}, "loginRequired": login_required}
+def result(intent, reply, sources=(), handoff=False, ticket_id=None, login_required=False, actions=(),
+           products=(), suggestions=None, context=None):
+    """`actions`: nut bam (muc C); `products`: the san pham (muc E); `suggestions`: cau hoi tiep (muc D);
+    `context`: luu vao hoi thoai cho cau hoi tiep theo (muc F), khong tra ve client."""
+    answer = {"reply": reply, "intent": intent, "sources": list(sources),
+              "handoff": {"suggested": handoff, "ticketId": ticket_id}, "loginRequired": login_required,
+              "actions": list(actions), "products": list(products),
+              "suggestions": SUGGESTIONS.get(intent, []) if suggestions is None else list(suggestions)}
+    if login_required:
+        answer["actions"] = [{"type": "login", "label": "Đăng nhập"}] + answer["actions"]
+    if context:
+        answer["context"] = context
+    return answer

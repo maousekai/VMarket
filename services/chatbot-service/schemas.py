@@ -1,6 +1,8 @@
 import re
 from datetime import datetime, timedelta, timezone
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.responses import JSONResponse
 
@@ -46,6 +48,37 @@ class ChatRequest(BaseModel):
         return value
 
 
+def clean_text(value):
+    value = value.replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not value or any(ord(c) < 32 and c not in "\n\t" for c in value):
+        raise ValueError("Invalid text")
+    return value
+
+
+class FeedbackRequest(BaseModel):
+    """Muc I: 👍 / 👎 cho mot cau tra loi."""
+    model_config = ConfigDict(extra="forbid")
+    rating: Literal["up", "down"]
+    comment: str | None = Field(default=None, max_length=500)
+
+    @field_validator("comment")
+    @classmethod
+    def printable(cls, value):
+        return None if value is None or not value.strip() else clean_text(value)
+
+
+class TicketReplyRequest(BaseModel):
+    """Muc H: admin tra loi phieu ho tro, co the dong luon."""
+    model_config = ConfigDict(extra="forbid")
+    message: str = Field(min_length=1, max_length=MAX_MESSAGE)
+    close: bool = False
+
+    @field_validator("message")
+    @classmethod
+    def printable(cls, value):
+        return clean_text(value)
+
+
 def cursor_of(message):
     """Page cursor pointing just before `message` (MongoDB keeps datetimes to the millisecond)."""
     created = message["createdAt"].replace(tzinfo=None)
@@ -62,6 +95,9 @@ def parse_cursor(value):
 def public_message(message):
     return {"id": message["_id"], "turnId": message.get("turnId"), "role": message["role"], "content": message["content"],
             "intent": message.get("intent"), "sources": message.get("sources", []),
+            "actions": message.get("actions", []), "products": message.get("products", []),
+            "suggestions": message.get("suggestions", []),
+            "feedback": (message.get("feedback") or {}).get("rating"),
             "createdAt": iso(message["createdAt"])}
 
 
@@ -73,7 +109,11 @@ def public_conversation(conversation):
 
 def public_ticket(ticket, admin=False):
     result = {"id": ticket["_id"], "status": ticket["status"], "question": ticket["question"],
-              "conversationId": ticket.get("conversationId"), "createdAt": iso(ticket["createdAt"])}
+              "conversationId": ticket.get("conversationId"), "createdAt": iso(ticket["createdAt"]),
+              "updatedAt": iso(ticket.get("updatedAt") or ticket["createdAt"]),
+              "closedAt": iso(ticket["closedAt"]) if ticket.get("closedAt") else None,
+              "replies": [{"by": r.get("by", "ADMIN"), "message": r["message"], "at": iso(r["at"])}
+                          for r in ticket.get("replies", [])]}
     if admin:
         result["userId"] = ticket["userId"]
     return result

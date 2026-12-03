@@ -41,6 +41,16 @@ class Settings:
     order_url: str = env_field("ORDER_SERVICE_URL", "http://localhost:8086")
     order_timeout: float = env_field("ORDER_TIMEOUT_SECONDS", 3.0, float)
     product_url: str = env_field("PRODUCT_SERVICE_URL", "http://localhost:8084")
+    # Tra cuu giao hang / thanh toan cua chinh nguoi hoi (chuyen tiep token nhu order-service).
+    delivery_url: str = env_field("DELIVERY_SERVICE_URL", "http://localhost:8088")
+    payment_url: str = env_field("PAYMENT_SERVICE_URL", "http://localhost:8087")
+    # Phat su kien phieu ho tro cho notification-service (tat thi chi luu phieu, khong bao).
+    events_enabled: bool = env_field("CHAT_EVENTS_ENABLED", False, boolean)
+    rabbit_host: str = env_field("RABBITMQ_HOST", "localhost")
+    rabbit_port: int = env_field("RABBITMQ_PORT", 5672, int)
+    rabbit_user: str = env_field("RABBITMQ_USERNAME", "guest")
+    rabbit_password: str = env_field("RABBITMQ_PASSWORD", "guest")
+    exchange: str = env_field("EVENT_EXCHANGE", "vmarket.events")
     internal_key: str = env_field("INTERNAL_API_KEY", "")
     llm_enabled: bool = env_field("LLM_ENABLED", True, boolean)
     llm_provider: str = env_field("LLM_PROVIDER", "openai_compatible")
@@ -74,7 +84,7 @@ class Settings:
         return cls(**options)
 
     def __post_init__(self):
-        for value in (self.order_url, self.product_url):
+        for value in (self.order_url, self.product_url, self.delivery_url, self.payment_url):
             endpoint(value)
         if self.llm_provider not in {"openai_compatible", "ollama"}:
             raise ValueError("Unsupported LLM_PROVIDER")

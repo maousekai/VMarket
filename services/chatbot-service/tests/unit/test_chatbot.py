@@ -109,8 +109,14 @@ class MemoryStore:
         self.messages.append({**base, "_id": f"m{len(self.messages)}", "position": 0, "role": "user", "content": question})
         self.messages.append({**base, "_id": f"m{len(self.messages)}", "position": 1, "role": "assistant",
                               "content": answer["reply"],
-                              "intent": answer["intent"], "sources": answer["sources"]})
+                              "intent": answer["intent"], "sources": answer["sources"],
+                              **{k: answer[k] for k in ("actions", "products", "suggestions") if answer.get(k)}})
+        self.conversations[conversation_id].setdefault("context", {}).update(answer.get("context") or {})
         return conversation_id, self.messages[-1]["_id"]
+
+    def context(self, user_id, conversation_id):
+        found = self.conversation(user_id, conversation_id)
+        return dict((found or {}).get("context") or {})
 
     def open_ticket(self, user_id, conversation_id, question):
         found = next((t for t in self.tickets if t["conversationId"] == conversation_id and t["userId"] == user_id
@@ -183,8 +189,12 @@ class Harness:
         self.orders, self.provider = OrderService(), Provider()
         self.app = create_app(self.settings, self.store, self.embedder,
                               Answerer(self.settings, httpx.MockTransport(self.provider)),
-                              OrderClient(self.settings, httpx.MockTransport(self.orders)))
+                              OrderClient(self.settings, httpx.MockTransport(self.handler())))
         self.client = TestClient(self.app)
+
+    def handler(self):
+        """Backend stand-in behind the chatbot's HTTP client; feature tests add more services."""
+        return self.orders
 
     def ask(self, message, headers=None, **body):
         return self.client.post(BASE + "/messages", json={"message": message, **body}, headers=headers)
@@ -445,7 +455,7 @@ class ChatApi(unittest.TestCase):
         h.orders.orders[ALICE] = [order(f"01JC4X9Q2W5R8T6V8N0P4S6A{n:02d}") for n in range(7)]
         reply = h.ask("đơn hàng của tôi tới đâu", bearer()).json()["reply"]
         self.assertIn("Bạn có 7 đơn hàng", reply)
-        self.assertEqual(reply.count("- Đơn"), 5)
+        self.assertEqual(sum(1 for line in reply.splitlines() if line[:1].isdigit() and ". Đơn" in line), 5)
 
     def test_invalid_token_is_rejected_instead_of_downgraded_to_guest(self):
         h = Harness()
