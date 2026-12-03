@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +25,7 @@ import com.vmarket.cart.dto.ProductSnapshot;
 import com.vmarket.cart.exception.ApiException;
 import com.vmarket.cart.exception.CartStorageException;
 import com.vmarket.cart.exception.ProductCatalogUnavailableException;
+import com.vmarket.events.CartItemsPurchased;
 
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.ObjectMapper;
@@ -276,6 +278,26 @@ public class CartService {
 			items.remove(existing);
 			save(userId, new CartDocument(items));
 			return toResponse(userId, items);
+		} finally {
+			lock.unlock();
+		}
+	}
+
+	/** Chỉ xoá các dòng còn nguyên như lúc đặt để giữ các thay đổi trong lúc chờ thanh toán. */
+	public void removePurchasedItems(CartItemsPurchased event) {
+		String userId = event.userId();
+		var purchased = new HashSet<>(event.items());
+		ReentrantLock lock = lockFor(userId);
+		lock.lock();
+		try {
+			List<StoredItem> items = load(userId).items();
+			List<StoredItem> remaining = items.stream()
+					.filter(item -> item.updatedAt() == null || !purchased.contains(new CartItemsPurchased.Item(
+							item.productId(), item.variantId(), item.updatedAt().toString())))
+					.toList();
+			if (remaining.size() != items.size()) {
+				save(userId, new CartDocument(remaining));
+			}
 		} finally {
 			lock.unlock();
 		}

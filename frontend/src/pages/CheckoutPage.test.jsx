@@ -400,6 +400,7 @@ describe('OrderResultPage', () => {
       await screen.findByRole('heading', { name: 'Bạn đã huỷ thanh toán' }),
     ).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Xem chi tiết đơn' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Về giỏ hàng' })).toHaveAttribute('href', '/cart')
   })
 
   it('shows a failure for other VNPay response codes', async () => {

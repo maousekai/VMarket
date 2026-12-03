@@ -156,6 +156,7 @@ park phía outbox của Product Catalog (xem `§7`).
 | `ShopApproved` / `ShopSuspended` | Shop | Auth (PBL6-27), Product Catalog, Notification |
 | `OrderPlaced` | Order | Product Catalog, Payment, Notification, Recommendation |
 | `OrderStatusChanged` | Order | Product Catalog, Notification, Recommendation |
+| `CartItemsPurchased` | Order | Cart |
 | `StockReserved` / `StockReleased` / `StockReservationFailed` | Product Catalog | Order |
 | `ProductModerated` | Product Catalog | Notification |
 | `ProductModerationRequested` | Product Catalog | Notification/Admin workflow |
@@ -171,6 +172,11 @@ park phía outbox của Product Catalog (xem `§7`).
 variant prices in VND minor units, plus ISO `currency: "VND"` at product and variant
 level. VND has zero fractional minor units. Consumers must use the currency field
 when mapping prices into order or payment amounts.
+
+Order phát `CartItemsPurchased` cùng transaction chuyển đơn VNPay sang `PENDING`
+sau khi nhận `PaymentSucceeded`. Cart chỉ xoá những dòng khớp sản phẩm, biến thể
+và `updatedAt` tại lúc đặt hàng. Gửi lại sự kiện vẫn giữ các dòng đã được thêm
+lại hoặc chỉnh sửa sau đó.
 
 ### 5.1. `ShopApproved` / `ShopSuspended` (PBL6-14)
 

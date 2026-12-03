@@ -149,8 +149,9 @@ public class OrderService {
             return recoverIdempotentOrderOrThrow(userId, trimmedKey, ex);
         }
 
-        // 5. Xoá giỏ SAU KHI transaction đã hoàn tất và kết nối DB đã được giải phóng (PBL6-52 review)
-        removeCheckoutItemsFromCart(userId, response.id(), cartItems);
+        if ("COD".equals(response.paymentMethod())) {
+            removeCheckoutItemsFromCart(userId, response.id(), cartItems);
+        }
 
         return response;
     }
@@ -160,8 +161,8 @@ public class OrderService {
      *
      * <p>Mỗi đơn tạo trong transaction riêng ({@link OrderCreator}) với khoá chống trùng suy ra
      * từ {@code Idempotency-Key} + {@code shopId}: gửi lại cùng khoá thì đơn đã tạo được trả lại,
-     * đơn còn thiếu (vd lần trước hỏng giữa chừng) mới được tạo. Dòng của đơn nào tạo xong thì
-     * xoá khỏi giỏ ngay sau đó.
+     * đơn còn thiếu (vd lần trước hỏng giữa chừng) mới được tạo. Dòng COD được xoá sau khi tạo
+     * đơn. Với VNPay, Cart Service nhận sự kiện dọn giỏ khi đơn đã xác nhận thanh toán.
      */
     public List<OrderResponse> checkout(
             String userId, String bearerToken, String idempotencyKey, CheckoutRequest request) {
@@ -241,7 +242,9 @@ public class OrderService {
                     response = recoverIdempotentOrderOrThrow(userId, key, ex);
                 }
             }
-            removeCheckoutItemsFromCart(userId, response.id(), group.getValue());
+            if ("COD".equals(response.paymentMethod())) {
+                removeCheckoutItemsFromCart(userId, response.id(), group.getValue());
+            }
             orders.put(response.id(), response);
         }
         return List.copyOf(orders.values());

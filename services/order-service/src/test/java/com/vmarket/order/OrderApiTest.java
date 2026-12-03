@@ -16,6 +16,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.vmarket.events.EventType;
 import com.vmarket.order.exception.ApiException;
 import com.vmarket.order.client.CartServiceClient;
 import com.vmarket.order.client.ProductServiceClient;
@@ -24,7 +25,9 @@ import com.vmarket.order.client.UserServiceClient;
 import com.vmarket.order.config.OrderJwtProperties;
 import com.vmarket.order.entity.Order;
 import com.vmarket.order.entity.OrderStatus;
+import com.vmarket.order.event.OutboxRepository;
 import com.vmarket.order.repository.OrderRepository;
+import com.vmarket.order.service.OrderPaymentLifecycle;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -38,6 +41,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -56,10 +60,15 @@ class OrderApiTest {
     private static final String ALICE = "01JBQ9USER000000000ALICE01";
     private static final String BOB = "01JBQ9USER0000000000BOB001";
     private static final String ADDRESS_ID = "01JBQ9ADDR0000000000TEST01";
+    private static final Instant CART_UPDATED_AT = Instant.parse("2026-10-19T11:00:00.123456789Z");
 
     @Autowired private MockMvc mockMvc;
 
     @Autowired private OrderRepository orderRepository;
+
+    @Autowired private OrderPaymentLifecycle lifecycle;
+
+    @Autowired private OutboxRepository outbox;
 
     @Autowired private OrderJwtProperties jwtProperties;
 
@@ -151,7 +160,8 @@ class OrderApiTest {
                         "01JBQ9SHOP0000000000TEST01",
                         2,
                         new BigDecimal("250000.00"),
-                        new BigDecimal("500000.00")));
+                        new BigDecimal("500000.00"),
+                        CART_UPDATED_AT));
         CartServiceClient.CartItemView item2 =
                 listed(new CartServiceClient.CartItemView(
                         "01JBQ9PROD000000000ITEM002",
@@ -159,7 +169,8 @@ class OrderApiTest {
                         "01JBQ9SHOP0000000000TEST01",
                         1,
                         new BigDecimal("250000.00"),
-                        new BigDecimal("250000.00")));
+                        new BigDecimal("250000.00"),
+                        CART_UPDATED_AT));
         return new CartServiceClient.CartView(
                 ALICE,
                 List.of(
@@ -229,7 +240,7 @@ class OrderApiTest {
         CartServiceClient.CartItemView tampered =
                 new CartServiceClient.CartItemView(
                         real.productId(), real.variantId(), real.shopId(), real.quantity(),
-                        BigDecimal.ZERO, BigDecimal.ZERO);
+                        BigDecimal.ZERO, BigDecimal.ZERO, real.updatedAt());
         CartServiceClient.CartView tamperedCart =
                 new CartServiceClient.CartView(
                         ALICE,
@@ -306,7 +317,7 @@ class OrderApiTest {
         CartServiceClient.CartItemView old = cart.groups().get(0).items().get(0);
         CartServiceClient.CartItemView refreshed = new CartServiceClient.CartItemView(old.productId(),
                 old.variantId(), old.shopId(), old.quantity(), new BigDecimal("260000"),
-                new BigDecimal("520000"));
+                new BigDecimal("520000"), old.updatedAt().plusSeconds(1));
         when(cartServiceClient.getCart(eq(ALICE))).thenReturn(new CartServiceClient.CartView(ALICE,
                 List.of(new CartServiceClient.CartGroupView(old.shopId(),
                         List.of(refreshed, cart.groups().get(0).items().get(1)), new BigDecimal("770000"))),
@@ -437,7 +448,8 @@ class OrderApiTest {
                         "01JBQ9SHOP0000000000TEST01",
                         1,
                         new BigDecimal("150000.00"),
-                        new BigDecimal("150000.00")));
+                        new BigDecimal("150000.00"),
+                        CART_UPDATED_AT));
         when(userServiceClient.getAddress(anyString(), eq(ADDRESS_ID))).thenReturn(aliceAddress());
         when(cartServiceClient.getCart(eq(ALICE)))
                 .thenReturn(
@@ -463,10 +475,9 @@ class OrderApiTest {
     }
 
     @Test
-    void vnpayDeadlineUsesConfiguredDurationAndInjectedClock() throws Exception {
+    void placeVnpayOrderKeepsCartAndUsesConfiguredDeadline() throws Exception {
         when(userServiceClient.getAddress(anyString(), eq(ADDRESS_ID))).thenReturn(aliceAddress());
         when(cartServiceClient.getCart(eq(ALICE))).thenReturn(cartWithItems());
-        when(cartServiceClient.removeCartItem(eq(ALICE), anyString(), any())).thenReturn(true);
         mockMvc.perform(
                         post("/api/orders")
                                 .header(HttpHeaders.AUTHORIZATION, aliceToken())
@@ -478,6 +489,7 @@ class OrderApiTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("WAITING_PAYMENT"))
                 .andExpect(jsonPath("$.paymentExpiresAt").value("2026-10-19T12:10:00Z"));
+        verify(cartServiceClient, never()).removeCartItem(anyString(), anyString(), any());
     }
 
     @Test
@@ -845,7 +857,7 @@ class OrderApiTest {
     private CartServiceClient.CartItemView line(String product, String shop, int qty, String price) {
         BigDecimal unit = new BigDecimal(price);
         return listed(new CartServiceClient.CartItemView(
-                product, null, shop, qty, unit, unit.multiply(BigDecimal.valueOf(qty))));
+                product, null, shop, qty, unit, unit.multiply(BigDecimal.valueOf(qty)), CART_UPDATED_AT));
     }
 
     @Test
@@ -928,6 +940,42 @@ class OrderApiTest {
                         .header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body));
+    }
+
+    @Test
+    void vnpayCheckoutQueuesOnlyThePaidShopsItemsOnce() throws Exception {
+        var first = line("product-A", "01JBQ9SHOP0000000000SHOPAA", 1, "100000.00");
+        var second = line("product-B", "01JBQ9SHOP0000000000SHOPBB", 1, "70000.00");
+        when(userServiceClient.getAddress(anyString(), eq(ADDRESS_ID))).thenReturn(aliceAddress());
+        when(cartServiceClient.getCart(ALICE)).thenReturn(cartOf(first, second));
+        String body = "{\"addressId\":\"" + ADDRESS_ID + "\",\"paymentMethod\":\"VNPAY\"}";
+
+        String orders = checkout("vnpay-cart-key", body)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$[0].status").value("WAITING_PAYMENT"))
+                .andExpect(jsonPath("$[1].status").value("WAITING_PAYMENT"))
+                .andReturn().getResponse().getContentAsString();
+        String firstOrderId = com.jayway.jsonpath.JsonPath.read(orders, "$[0].id");
+        String secondOrderId = com.jayway.jsonpath.JsonPath.read(orders, "$[1].id");
+        checkout("vnpay-cart-key", body)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$[0].id").value(firstOrderId))
+                .andExpect(jsonPath("$[1].id").value(secondOrderId));
+        verify(cartServiceClient, never()).removeCartItem(anyString(), anyString(), any());
+
+        lifecycle.fail(secondOrderId);
+        lifecycle.paid(firstOrderId);
+        lifecycle.paid(firstOrderId);
+
+        assertThat(outbox.findAll())
+                .filteredOn(event -> EventType.CART_ITEMS_PURCHASED.equals(event.getEventType()))
+                .filteredOn(event -> List.of(firstOrderId, secondOrderId).contains(event.getAggregateId()))
+                .singleElement()
+                .satisfies(event -> {
+                    assertThat(event.getAggregateId()).isEqualTo(firstOrderId);
+                    assertThat(event.getPayload()).contains(ALICE, first.productId(), CART_UPDATED_AT.toString())
+                            .doesNotContain(second.productId());
+                });
     }
 
     @Test

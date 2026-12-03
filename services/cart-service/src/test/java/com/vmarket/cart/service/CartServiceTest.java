@@ -39,6 +39,7 @@ import com.vmarket.cart.dto.AddCartItemRequest;
 import com.vmarket.cart.dto.CartResponse;
 import com.vmarket.cart.exception.ApiException;
 import com.vmarket.cart.exception.CartStorageException;
+import com.vmarket.events.CartItemsPurchased;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -293,6 +294,33 @@ class CartServiceTest {
 
 		assertThat(response.totalQuantity()).isEqualTo(5);
 		assertThat(response.totalAmount()).isEqualByComparingTo(new BigDecimal("500000"));
+	}
+
+	@Test
+	void paidOrderRemovesOnlyUnchangedPurchasedLinesAndCanBeReplayed() {
+		String userId = "user-1";
+		var paidRed = add("p1", "red", "shop-1", 2, "1000");
+		cartService.addItem(userId, paidRed);
+		cartService.addItem(userId, add("p1", "blue", "shop-1", 1, "1000"));
+		cartService.addItem(userId, add("p2", null, "shop-1", 1, "2000"));
+		var payment = new CartItemsPurchased("order-1", userId, cartService.items(userId).stream()
+				.filter(item -> !"blue".equals(item.variantId()))
+				.map(item -> new CartItemsPurchased.Item(
+						item.productId(), item.variantId(), item.updatedAt().toString()))
+				.toList());
+		cartService.updateQuantity(userId, "p2", null, 3);
+
+		cartService.removePurchasedItems(payment);
+
+		assertThat(cartService.items(userId)).satisfiesExactly(
+				item -> assertThat(item.variantId()).isEqualTo("blue"),
+				item -> assertThat(item.quantity()).isEqualTo(3));
+		cartService.addItem(userId, paidRed);
+		var cartAfterAddingAgain = cartService.getCart(userId);
+
+		cartService.removePurchasedItems(payment);
+
+		assertThat(cartService.getCart(userId)).isEqualTo(cartAfterAddingAgain);
 	}
 
 	@Test

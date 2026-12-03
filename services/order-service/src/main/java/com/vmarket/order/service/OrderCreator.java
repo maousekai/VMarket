@@ -59,11 +59,9 @@ public class OrderCreator {
         Order order = new Order();
         order.setUserId(userId);
         order.setPaymentMethod(request.paymentMethod() == null ? "COD" : request.paymentMethod());
-        order.setStatus(
-                "VNPAY".equals(order.getPaymentMethod())
-                        ? OrderStatus.WAITING_PAYMENT
-                        : OrderStatus.PENDING);
-        if ("VNPAY".equals(order.getPaymentMethod())) {
+        boolean vnpay = "VNPAY".equals(order.getPaymentMethod());
+        order.setStatus(vnpay ? OrderStatus.WAITING_PAYMENT : OrderStatus.PENDING);
+        if (vnpay) {
             order.setPaymentExpiresAt(clock.instant().plus(paymentTiming.getTtl()));
         }
         order.setRecipientName(address.recipientName());
@@ -94,6 +92,9 @@ public class OrderCreator {
             item.setUnitPrice(cartItem.unitPrice());
             item.setLineTotal(
                     cartItem.unitPrice().multiply(BigDecimal.valueOf(cartItem.quantity())));
+            if (vnpay && cartItem.updatedAt() != null) {
+                item.setCartUpdatedAt(cartItem.updatedAt().toString());
+            }
             order.getItems().add(item);
             total = total.add(item.getLineTotal());
         }

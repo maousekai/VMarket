@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import Modal from '../components/Modal'
 import { lineKey } from '../cart/cartMath'
@@ -129,6 +129,7 @@ function CartLine({ item, product, issue, selected, onSelect, onFix, busy }) {
 
 export default function CartPage() {
   const cart = useCart()
+  const { refresh } = cart
   const navigate = useNavigate()
   const location = useLocation()
   // Chua chon gi thi tong thanh toan la 0; "Mua ngay" o trang san pham chon san dong do.
@@ -144,6 +145,10 @@ export default function CartPage() {
   const [pageError, setPageError] = useState('')
   const [fixing, setFixing] = useState('')
   const [confirmRemove, setConfirmRemove] = useState(false)
+
+  useEffect(() => {
+    refresh().catch(() => {})
+  }, [refresh])
 
   const groups = cart.cart?.groups || []
   const items = groups.flatMap((group) => group.items)
