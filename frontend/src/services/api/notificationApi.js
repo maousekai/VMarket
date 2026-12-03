@@ -40,5 +40,7 @@ export function notificationRoute(link) {
   if (first === 'seller' && second === 'returns') return '/seller/orders?view=returns'
   if (first === 'seller' && second === 'products' && third) return `/seller/products/${third}/edit`
   if (first === 'seller') return '/seller'
+  // Quan tri vien tra loi phieu ho tro (SUPPORT_TICKET_REPLIED).
+  if (first === 'support-tickets') return second ? `/support-tickets/${second}` : '/support-tickets'
   return ''
 }
