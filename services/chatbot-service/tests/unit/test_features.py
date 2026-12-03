@@ -9,7 +9,7 @@ from products import product_query
 from test_chatbot import ALICE, BOB, BASE, ORDER, SECRET, Harness, bearer, order
 
 PRODUCTS = {
-    "p1": {"id": "p1", "name": "Áo polo nam", "minPrice": 250000, "maxPrice": 250000, "availableStock": 5,
+    "p1": {"id": "p1", "shopId": "s1", "name": "Áo polo nam", "minPrice": 250000, "maxPrice": 250000, "availableStock": 5,
            "imageUrls": ["https://img.test/p1.jpg"], "ratingAverage": 4.5, "ratingCount": 8,
            "variants": [{"sku": "P-M", "attributes": {"size": "M"}, "availableStock": 3},
                         {"sku": "P-L", "attributes": {"size": "L"}, "availableStock": 0}]},
@@ -144,6 +144,7 @@ class ProductSearch(unittest.TestCase):
         self.assertEqual(body["intent"], "product_search")
         self.assertEqual([p["id"] for p in body["products"]], ["p1", "p2"])
         self.assertEqual(body["products"][0]["image"], "https://img.test/p1.jpg")
+        self.assertEqual(body["products"][0]["shopId"], "s1")
         self.assertIn("Áo polo nam – 250.000 ₫ (còn hàng, 4.5★)", body["reply"])
         self.assertIn("tạm hết hàng", body["reply"])
         self.assertEqual(h.backend.searches[0]["maxPrice"], "300000")

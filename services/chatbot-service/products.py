@@ -103,7 +103,8 @@ def card(product):
     images = product.get("imageUrls") or []
     variants = [v for v in product.get("variants") or [] if isinstance(v, dict)]
     single = variants[0] if len(variants) == 1 and (variants[0].get("availableStock") or 0) > 0 else None
-    return {"id": product["id"], "name": product.get("name") or "Sản phẩm", "variantId": (single or {}).get("id"),
+    return {"id": product["id"], "shopId": product.get("shopId"), "name": product.get("name") or "Sản phẩm",
+            "variantId": (single or {}).get("id"),
             "price": product.get("minPrice"), "maxPrice": product.get("maxPrice"),
             "image": images[0] if images else None, "inStock": (product.get("availableStock") or 0) > 0,
             "rating": product.get("ratingAverage") or 0, "ratingCount": product.get("ratingCount") or 0}
