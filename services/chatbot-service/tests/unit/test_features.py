@@ -193,6 +193,40 @@ class FollowUps(unittest.TestCase):
         self.assertNotEqual(fresh["intent"], "product")
 
 
+class CancelOrder(unittest.TestCase):
+    def test_cancel_asks_for_confirmation_and_never_cancels_itself(self):
+        h = Features()
+        h.orders.orders[ALICE] = [order(status="PENDING")]
+        body = h.ask(f"hủy giúp tôi đơn #{ORDER[-8:]}", bearer()).json()
+        self.assertEqual(body["intent"], "cancel_order")
+        self.assertIn(f"Bạn chắc chắn muốn hủy đơn {ORDER}: Chờ xác nhận", body["reply"])
+        self.assertEqual(body["actions"][0], {"type": "cancel_order", "label": "Hủy đơn", "orderId": ORDER,
+                                              "confirm": True})
+        self.assertTrue(all(r.method == "GET" for r in h.orders.requests))
+
+    def test_order_past_confirmation_cannot_be_cancelled_here(self):
+        h = Features()
+        body = h.ask(f"hủy đơn {ORDER}", bearer()).json()
+        self.assertIn("không hủy được nữa", body["reply"])
+        self.assertNotIn("cancel_order", [a["type"] for a in body["actions"]])
+        self.assertTrue(body["handoff"]["suggested"])
+
+    def test_without_a_code_lists_cancellable_orders(self):
+        h = Features()
+        other = "01JC4X9Q2W5R8T6V8N0P4S6A2C"
+        h.orders.orders[ALICE] = [order(status="PENDING"), order(other, "WAITING_PAYMENT"), order("01JC4X9Q2W5R8T6V8N0P4S6A2D")]
+        body = h.ask("tôi muốn hủy đơn", bearer()).json()
+        self.assertEqual([a["orderId"] for a in body["actions"]], [ORDER, other])
+        h.orders.orders[ALICE] = [order(status="PENDING")]
+        single = h.ask("hủy đơn của tôi", bearer()).json()
+        self.assertIn("Bạn chắc chắn muốn hủy", single["reply"])
+
+    def test_how_to_cancel_stays_a_policy_answer(self):
+        h = Features()
+        self.assertEqual(h.ask("làm sao để hủy đơn hàng", bearer()).json()["intent"], "answer")
+        self.assertTrue(h.ask("hủy đơn").json()["loginRequired"])
+
+
 class Suggestions(unittest.TestCase):
     def test_answers_carry_follow_up_suggestions(self):
         h = Features()

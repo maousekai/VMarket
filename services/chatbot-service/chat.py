@@ -7,7 +7,8 @@ import httpx
 
 from diagnostics import log_failure
 from knowledge import normalize
-from orders import HOW_TO, order_intent, short_code
+from orders import (CANCELLABLE, HOW_TO, STATUS_LABELS, describe, order_actions, order_intent, short_code,
+                    short_id)
 from products import (MAX_CARDS, card, describe_product, describe_results, explicit, ordinal, product_query,
                       product_reference)
 from schemas import ChatError
@@ -47,6 +48,8 @@ SUGGESTIONS = {
 PRODUCT_FOLLOW_UPS = ["Sản phẩm 1 còn hàng không?", "Có loại nào rẻ hơn không?", "Phí ship bao nhiêu?"]
 SEARCH_RETRIES = ["Tìm bằng hình ảnh thế nào?", "Sản phẩm bán chạy", "Gặp nhân viên hỗ trợ"]
 ORDER_NOUN = re.compile(r"\bdon\b")
+CANCEL = re.compile(r"\bhuy\b")
+OPEN_ORDERS = {"type": "open_orders", "label": "Đơn hàng của tôi"}
 OTHER = re.compile(r"\b(kia|con lai|khac)\b")
 THAT = re.compile(r"\b(do|nay|ay|vua roi|vua xem|tren)\b")
 
@@ -124,6 +127,9 @@ class ChatService:
         code = None if order_id else short_code(message)
         if not (order_id or code):
             order_id = order_from_context(message, context)
+        if CANCEL.search(" ".join(normalize(message))) and not HOW_TO.search(" ".join(normalize(message))) \
+                and (asks_order or code or order_id or ORDER_NOUN.search(" ".join(normalize(message)))):
+            return await self.cancel(identity, order_id, code)
         if asks_order or code or order_id:
             if identity is None:
                 return result("order_lookup", "Bạn vui lòng đăng nhập để mình tra cứu đơn hàng của bạn nhé.",
@@ -151,6 +157,52 @@ class ChatService:
         if reply is None:
             return self.refusal()
         return result("answer", reply, sources=[source_of(chunk) for chunk, _ in hits])
+
+    async def cancel(self, identity, order_id, code):
+        """Muc G: xac nhan truoc khi huy. Tro ly khong tu huy: nut "Huy don" de client goi
+        PUT /api/orders/{id}/cancel bang token cua chinh nguoi dung sau khi ho bam xac nhan."""
+        if identity is None:
+            return result("cancel_order", "Bạn vui lòng đăng nhập để hủy đơn hàng nhé.", login_required=True)
+        try:
+            found, listed = await self.orders.resolve(identity, order_id, code)
+        except ChatError:
+            raise
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
+            log_failure("cancel_lookup_failed", error)
+            return result("cancel_order", "Hiện mình chưa kiểm tra được đơn hàng. Bạn thử lại sau hoặc hủy trong "
+                                          "chi tiết đơn nhé.", actions=[OPEN_ORDERS])
+        if found is None and (order_id or code):
+            return result("cancel_order", f"Mình không tìm thấy đơn {order_id or '#' + code} trong tài khoản của bạn.",
+                          actions=[OPEN_ORDERS])
+        if found is None:
+            open_orders = [o for o in listed or [] if o["status"] in CANCELLABLE]
+            if len(open_orders) != 1:
+                if not open_orders:
+                    return result("cancel_order", "Bạn không có đơn nào còn hủy được. Đơn chỉ hủy được khi đang "
+                                                  "\"Chờ thanh toán\" hoặc \"Chờ xác nhận\"; đơn đã được xác nhận thì "
+                                                  f"bạn {SELLER_HINT}.", actions=[OPEN_ORDERS])
+                lines = ["Bạn muốn hủy đơn nào? Các đơn còn hủy được:"]
+                lines += [f"{i}. {describe(o)}" for i, o in enumerate(open_orders[:5], 1)]
+                actions = [{"type": "cancel_order", "label": f"Hủy đơn {short_id(o['id'])}", "orderId": o["id"],
+                            "confirm": True} for o in open_orders[:3]]
+                return result("cancel_order", "\n".join(lines), actions=actions,
+                              context={"orderIds": [o["id"] for o in open_orders[:5]]})
+            found = open_orders[0]
+        context = {"orderId": found["id"]}
+        if found["status"] not in CANCELLABLE:
+            status = STATUS_LABELS.get(found["status"], found["status"])
+            return result("cancel_order", f"Đơn {short_id(found['id'])} đang ở trạng thái \"{status}\" nên không hủy "
+                                          f"được nữa. Bạn {SELLER_HINT}, hoặc nhắn \"gặp nhân viên hỗ trợ\" nếu cần.",
+                          actions=order_actions(found), handoff=True, context=context)
+        paid = found.get("paymentMethod") == "VNPAY" and found["status"] != "WAITING_PAYMENT"
+        note = " Đơn đã thanh toán VNPay sẽ được hoàn tiền sau khi hủy." if paid else ""
+        # describe() bat dau bang "Don ": doi thanh "don ..." trong cau hoi xac nhan.
+        return result("cancel_order", f"Bạn chắc chắn muốn hủy đơn {describe(found)[4:]}{note}"
+                                      " Bấm \"Hủy đơn\" để xác nhận.",
+                      actions=[{"type": "cancel_order", "label": "Hủy đơn", "orderId": found["id"], "confirm": True},
+                               {"type": "open_order", "label": "Xem đơn", "orderId": found["id"]}],
+                      suggestions=["Hủy đơn thì bao giờ được hoàn tiền?", "Đơn hàng của tôi đâu rồi?"],
+                      context=context)
 
     async def product_answer(self, message, context):
         """Muc E + F: cau hoi tiep ve san pham vua hien, hoac tim san pham moi tu product-service."""
