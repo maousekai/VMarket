@@ -16,7 +16,7 @@ import {
 } from '../order/vnpay'
 import { validateCart } from '../services/api/cartApi'
 import { checkoutOrders, getOrder } from '../services/api/orderApi'
-import { confirmVnpayReturn, createPayment } from '../services/api/paymentApi'
+import { confirmVnpayReturn, createPayment, isVnpayEnabled } from '../services/api/paymentApi'
 import { getProduct } from '../services/api/productApi'
 import { getPublicShop } from '../services/api/shopApi'
 import { listMyAddresses } from '../services/api/userApi'
@@ -30,6 +30,7 @@ vi.mock('../services/api/orderApi', async (importOriginal) => ({
 vi.mock('../services/api/paymentApi', () => ({
   createPayment: vi.fn(),
   confirmVnpayReturn: vi.fn(),
+  isVnpayEnabled: vi.fn(),
 }))
 vi.mock('../services/api/productApi', () => ({ getProduct: vi.fn() }))
 vi.mock('../services/api/shopApi', () => ({ getPublicShop: vi.fn() }))
@@ -133,10 +134,75 @@ beforeEach(() => {
     name: id === 's1' ? 'Danang Apparel' : 'Gốm Mộc',
   }))
   validateCart.mockResolvedValue({ ok: true, issues: [] })
+  isVnpayEnabled.mockResolvedValue(true)
   checkoutOrders.mockResolvedValue([order])
 })
 
 describe('CheckoutPage', () => {
+  it.each(['disabled', 'offline'])('offers COD only when VNPay is %s', async (status) => {
+    if (status === 'offline') isVnpayEnabled.mockRejectedValueOnce(new Error('offline'))
+    else isVnpayEnabled.mockResolvedValueOnce(false)
+
+    renderCheckout()
+    await screen.findByRole('radio', { name: /Bình/ })
+    expect(screen.queryByRole('radio', { name: /VNPay/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /Thanh toán khi nhận hàng/ })).toBeChecked()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Đặt hàng' }))
+    await waitFor(() => expect(checkoutOrders).toHaveBeenCalledTimes(1))
+    expect(checkoutOrders.mock.calls[0][0].paymentMethod).toBe('COD')
+  })
+
+  it('requires a fresh COD confirmation when VNPay became unavailable after loading', async () => {
+    checkoutOrders.mockRejectedValueOnce({
+      response: {
+        status: 503,
+        data: { error: { code: 'VNPAY_UNAVAILABLE', message: 'VNPay hiện không khả dụng' } },
+      },
+    })
+    renderCheckout()
+    await screen.findByRole('radio', { name: /Bình/ })
+    fireEvent.click(await screen.findByRole('radio', { name: /VNPay/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Đặt hàng' }))
+
+    expect(await screen.findByText('VNPay hiện không khả dụng')).toBeInTheDocument()
+    expect(checkoutOrders).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('radio', { name: /VNPay/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /Thanh toán khi nhận hàng/ })).toBeChecked()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Đặt hàng' }))
+    await waitFor(() => expect(checkoutOrders).toHaveBeenCalledTimes(2))
+    const [vnpay, cod] = checkoutOrders.mock.calls
+    expect(vnpay[0].paymentMethod).toBe('VNPAY')
+    expect(cod[0].paymentMethod).toBe('COD')
+    expect(cod[1]).not.toBe(vnpay[1])
+  })
+
+  it('directs the buyer to existing orders when a VNPay checkout was partially created', async () => {
+    checkoutOrders.mockRejectedValueOnce({
+      response: {
+        status: 503,
+        data: {
+          error: {
+            code: 'VNPAY_CHECKOUT_PARTIALLY_CREATED',
+            message: 'Một số đơn đã được tạo.',
+          },
+        },
+      },
+    })
+    renderCheckout()
+    await screen.findByRole('radio', { name: /Bình/ })
+    fireEvent.click(await screen.findByRole('radio', { name: /VNPay/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Đặt hàng' }))
+
+    expect(await screen.findByRole('link', { name: 'Kiểm tra đơn đã tạo' })).toHaveAttribute(
+      'href',
+      '/profile/orders',
+    )
+    expect(screen.queryByRole('button', { name: 'Đặt hàng' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: /VNPay/ })).not.toBeInTheDocument()
+  })
+
   it('preselects the default address and lists only the selected items', async () => {
     renderCheckout()
     expect(await screen.findByRole('radio', { name: /Bình/ })).toBeChecked()

@@ -166,10 +166,11 @@ class Suite:
         rows = [row for row in rows if len(row) == 3 and row[1].isdigit() and row[2].isdigit()]
         return len(rows) >= 6 and all(row[1:] == ["0", "0"] for row in rows if row[0] != "flow-audit")
 
-    def start_service(self, name, options):
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            port = sock.getsockname()[1]
+    def start_service(self, name, options, port=None):
+        if port is None:
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                port = sock.getsockname()[1]
         jar = ROOT / "services" / name / "target" / f"{name}-0.0.1-SNAPSHOT.jar"
         assert jar.is_file(), f"Build first: missing {jar}"
         log = (self.output / f"{name}.log").open("w", encoding="utf-8")
@@ -219,13 +220,17 @@ class Suite:
             minPrice=3000, maxPrice=3000, availableStock=20, soldCount=0,
             variants=[dict(_id=VARIANT, sku="fixture", attributes={}, price=3000, currency="VND", stock=20,
                            reservedStock=0, soldCount=0, deleted=False)])) + ")")
-        self.order = self.start_service("order-service", {**datasource, "app.cart-service.base-url": stub,
-                                        "app.cart-service.internal-api-key": SECRET, "app.user-service.base-url": stub,
-                                        "app.product-service.base-url": self.product})
+        with socket.socket() as payment_socket:
+            payment_socket.bind(("127.0.0.1", 0))
+            payment_port = payment_socket.getsockname()[1]
+            self.order = self.start_service("order-service", {**datasource, "app.cart-service.base-url": stub,
+                                            "app.cart-service.internal-api-key": SECRET, "app.user-service.base-url": stub,
+                                            "app.product-service.base-url": self.product,
+                                            "app.payment-service.base-url": f"http://127.0.0.1:{payment_port}"})
         datasource["spring.datasource.url"] = datasource["spring.datasource.url"].replace("vmarket_order", "vmarket_payment")
         self.payment = self.start_service("payment-service", {**datasource, "app.order-service.base-url": self.order,
             "app.vnpay.enabled": "true", "app.vnpay.tmn-code": "FLOWTEST",
-            "app.vnpay.hash-secret": HASH_SECRET})
+            "app.vnpay.hash-secret": HASH_SECRET}, port=payment_port)
 
     def create(self, method="VNPAY"):
         order = http("POST", self.order + "/api/orders", dict(addressId=ADDRESS, paymentMethod=method), self.token, 201)

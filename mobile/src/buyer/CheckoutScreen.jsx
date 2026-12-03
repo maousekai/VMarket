@@ -12,7 +12,7 @@ import { Body, Button, Caption, Card, Lines, Loading, Notice, Screen } from '../
 import BuyerNav from './BuyerNav'
 import { formatAddress, pickAddress } from './CartScreen'
 import { formatPrice, useShopLookup } from './catalog'
-import { useCheckout } from './checkoutStore'
+import { setCheckout, useCheckout } from './checkoutStore'
 
 /**
  * Xac nhan dat hang (frame 3.36): dia chi giao, moi gian hang mot don rieng, tong can tra. COD xong
@@ -23,6 +23,7 @@ export default function CheckoutScreen() {
   const [state, setState] = useState({ loading: true, cart: null, addresses: [], error: '' })
   const [placing, setPlacing] = useState(false)
   const [error, setError] = useState('')
+  const [reviewOrders, setReviewOrders] = useState(false)
   const attempt = useRef(null)
   const groups = state.cart?.groups || []
   const shops = useShopLookup(groups.map((group) => group.shopId))
@@ -44,6 +45,7 @@ export default function CheckoutScreen() {
   }, [load])
 
   async function place() {
+    if (reviewOrders) return
     const items = groups.flatMap((group) =>
       group.items.map((item) => ({ productId: item.productId, variantId: item.variantId || null })),
     )
@@ -65,7 +67,13 @@ export default function CheckoutScreen() {
           params: { orderId: ids[0], queue: ids.join(',') },
         })
     } catch (failure) {
-      setError(getApiError(failure).message)
+      const apiError = getApiError(failure)
+      if (apiError.code === 'VNPAY_UNAVAILABLE') {
+        attempt.current = null
+        setCheckout({ paymentMethod: PAYMENT_METHOD.cod })
+      }
+      if (apiError.code === 'VNPAY_CHECKOUT_PARTIALLY_CREATED') setReviewOrders(true)
+      setError(apiError.message)
     } finally {
       setPlacing(false)
     }
@@ -108,14 +116,20 @@ export default function CheckoutScreen() {
             />
           </Card>
           {error ? <Notice tone="danger">{error}</Notice> : null}
-          <Button
-            title={
-              cod ? `Đặt ${groups.length} đơn COD` : `Đặt ${groups.length} đơn và thanh toán VNPay`
-            }
-            loading={placing}
-            disabled={!address}
-            onPress={place}
-          />
+          {reviewOrders ? (
+            <Button title="Kiểm tra đơn đã tạo" onPress={() => router.replace('/orders')} />
+          ) : (
+            <Button
+              title={
+                cod
+                  ? `Đặt ${groups.length} đơn COD`
+                  : `Đặt ${groups.length} đơn và thanh toán VNPay`
+              }
+              loading={placing}
+              disabled={!address}
+              onPress={place}
+            />
+          )}
         </>
       )}
       <Button

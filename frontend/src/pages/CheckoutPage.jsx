@@ -7,6 +7,7 @@ import { useProductLookup, useShopLookup } from '../hooks/useCatalogLookup'
 import { getApiError } from '../services/api/apiClient'
 import { validateCart } from '../services/api/cartApi'
 import { checkoutOrders, PAYMENT_METHOD } from '../services/api/orderApi'
+import { isVnpayEnabled } from '../services/api/paymentApi'
 import { startVnpayQueue } from '../order/vnpay'
 import { clearCheckoutLines, lineToItem, loadCheckoutLines } from '../order/checkoutSelection'
 import { listMyAddresses, newIdempotencyKey } from '../services/api/userApi'
@@ -85,8 +86,13 @@ export default function CheckoutPage() {
   const [addressId, setAddressId] = useState('')
   const [note, setNote] = useState('')
   const [method, setMethod] = useState(PAYMENT_METHOD.cod)
+  const [vnpayEnabled, setVnpayEnabled] = useState(false)
+  const paymentMethods = vnpayEnabled
+    ? [PAYMENT_METHOD.cod, PAYMENT_METHOD.vnpay]
+    : [PAYMENT_METHOD.cod]
   const [submitting, setSubmitting] = useState('')
   const [error, setError] = useState('')
+  const [reviewOrders, setReviewOrders] = useState(false)
   const idempotency = useRef({ key: newIdempotencyKey(), reuse: false })
 
   // Chi nhung dong da chon o gio hang moi di qua thanh toan.
@@ -124,9 +130,22 @@ export default function CheckoutPage() {
     }
   }, [addressReload])
 
+  useEffect(() => {
+    if (lines.length === 0) return undefined
+    let current = true
+    isVnpayEnabled()
+      .catch(() => false)
+      .then((enabled) => {
+        if (current) setVnpayEnabled(enabled)
+      })
+    return () => {
+      current = false
+    }
+  }, [lines.length])
+
   async function submit(event) {
     event.preventDefault()
-    if (submitting) return
+    if (submitting || reviewOrders) return
     if (!addressId) return setError('Vui lòng chọn địa chỉ nhận hàng.')
     setError('')
     setSubmitting('validate')
@@ -184,7 +203,13 @@ export default function CheckoutPage() {
         })
         return
       }
-      idempotency.current.reuse = apiError.retryable
+      const partiallyCreated = apiError.code === 'VNPAY_CHECKOUT_PARTIALLY_CREATED'
+      if (apiError.code === 'VNPAY_UNAVAILABLE' || partiallyCreated) {
+        setVnpayEnabled(false)
+        setMethod(PAYMENT_METHOD.cod)
+      }
+      if (partiallyCreated) setReviewOrders(true)
+      idempotency.current.reuse = apiError.code !== 'VNPAY_UNAVAILABLE' && apiError.retryable
       setError(apiError.message)
       setSubmitting('')
     }
@@ -287,7 +312,7 @@ export default function CheckoutPage() {
           <section className="account-card checkout-section" aria-labelledby="checkout-payment">
             <h2 id="checkout-payment">Phương thức thanh toán</h2>
             <div className="checkout-methods" role="radiogroup" aria-labelledby="checkout-payment">
-              {[PAYMENT_METHOD.cod, PAYMENT_METHOD.vnpay].map((value) => (
+              {paymentMethods.map((value) => (
                 <label
                   key={value}
                   className={`checkout-method${method === value ? ' is-selected' : ''}`}
@@ -334,19 +359,25 @@ export default function CheckoutPage() {
               {error}
             </p>
           )}
-          <button
-            type="submit"
-            className="button button--primary cart-summary__cta"
-            disabled={Boolean(submitting) || !addressId}
-          >
-            {submitting === 'validate'
-              ? 'Đang kiểm tra giỏ hàng…'
-              : submitting === 'order'
-                ? 'Đang đặt hàng…'
-                : groups.length > 1
-                  ? `Đặt ${groups.length} đơn hàng`
-                  : 'Đặt hàng'}
-          </button>
+          {reviewOrders ? (
+            <Link className="button button--primary cart-summary__cta" to="/profile/orders">
+              Kiểm tra đơn đã tạo
+            </Link>
+          ) : (
+            <button
+              type="submit"
+              className="button button--primary cart-summary__cta"
+              disabled={Boolean(submitting) || !addressId}
+            >
+              {submitting === 'validate'
+                ? 'Đang kiểm tra giỏ hàng…'
+                : submitting === 'order'
+                  ? 'Đang đặt hàng…'
+                  : groups.length > 1
+                    ? `Đặt ${groups.length} đơn hàng`
+                    : 'Đặt hàng'}
+            </button>
+          )}
           <Link className="checkout-back" to="/cart">
             ‹ Quay lại giỏ hàng
           </Link>

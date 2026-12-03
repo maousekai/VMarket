@@ -4,7 +4,9 @@ import { router, useFocusEffect } from 'expo-router'
 import { getApiError } from '../api/client'
 import {
   getCart,
+  isVnpayEnabled,
   listMyAddresses,
+  PAYMENT_METHOD,
   removeCartItem,
   updateCartItem,
   validateCart,
@@ -75,9 +77,11 @@ function CartLine({ item, products, busy, onQuantity, onRemove }) {
 export default function CartScreen() {
   const [state, setState] = useState({ loading: true, cart: null, addresses: [], error: '' })
   const [busy, setBusy] = useState(false)
+  const [vnpayEnabled, setVnpayEnabled] = useState(false)
   const [issues, setIssues] = useState([])
   const [notice, setNotice] = useState('')
   const checkout = useCheckout()
+  const method = vnpayEnabled ? checkout.paymentMethod : PAYMENT_METHOD.cod
   const groups = state.cart?.groups || []
   const items = groups.flatMap((group) => group.items)
   const products = useProductLookup(items.map((item) => item.productId))
@@ -97,7 +101,17 @@ export default function CartScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      let current = true
       load()
+      setVnpayEnabled(false)
+      isVnpayEnabled()
+        .catch(() => false)
+        .then((enabled) => {
+          if (current) setVnpayEnabled(enabled)
+        })
+      return () => {
+        current = false
+      }
     }, [load]),
   )
 
@@ -126,7 +140,7 @@ export default function CartScreen() {
         return
       }
       setIssues([])
-      setCheckout({ addressId: address.id })
+      setCheckout({ addressId: address.id, paymentMethod: method })
       router.push('/checkout')
     } catch (failure) {
       setNotice(getApiError(failure).message)
@@ -215,15 +229,17 @@ export default function CartScreen() {
             }
           />
           <Label>Phương thức thanh toán</Label>
-          <Choice
-            value="VNPay · thanh toán từng đơn"
-            selected={checkout.paymentMethod === 'VNPAY'}
-            onPress={() => setCheckout({ paymentMethod: 'VNPAY' })}
-          />
+          {vnpayEnabled && (
+            <Choice
+              value="VNPay · thanh toán từng đơn"
+              selected={method === PAYMENT_METHOD.vnpay}
+              onPress={() => setCheckout({ paymentMethod: PAYMENT_METHOD.vnpay })}
+            />
+          )}
           <Choice
             value="Thanh toán khi nhận hàng (COD)"
-            selected={checkout.paymentMethod === 'COD'}
-            onPress={() => setCheckout({ paymentMethod: 'COD' })}
+            selected={method === PAYMENT_METHOD.cod}
+            onPress={() => setCheckout({ paymentMethod: PAYMENT_METHOD.cod })}
           />
           <Heading>{`Tổng: ${formatPrice(total)}`}</Heading>
           <Caption>

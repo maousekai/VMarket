@@ -5,6 +5,7 @@ import com.vmarket.events.OrderStatusChanged;
 import com.vmarket.order.client.CartServiceClient;
 import com.vmarket.order.client.CartServiceClient.CartItemView;
 import com.vmarket.order.client.CartServiceClient.CartView;
+import com.vmarket.order.client.PaymentServiceClient;
 import com.vmarket.order.client.UserServiceClient;
 import com.vmarket.order.client.UserServiceClient.AddressView;
 import com.vmarket.order.dto.CheckoutRequest;
@@ -72,6 +73,7 @@ public class OrderService {
     private final OrderReturnRepository returnRepository;
     private final UserServiceClient userServiceClient;
     private final CartServiceClient cartServiceClient;
+    private final PaymentServiceClient paymentServiceClient;
     private final com.vmarket.order.event.Outbox outbox;
     private final OrderCreator orderCreator;
     private final OrderPricing orderPricing;
@@ -109,6 +111,10 @@ public class OrderService {
                         userId);
                 return OrderResponse.from(existing.get());
             }
+        }
+
+        if ("VNPAY".equals(request.paymentMethod())) {
+            paymentServiceClient.requireVnpayEnabled(bearerToken);
         }
 
         // user-service endpoint /me/addresses/{id} đã kiểm tra ownership bằng JWT:
@@ -220,6 +226,16 @@ public class OrderService {
             existingByShop.put(group.getKey(), existing);
             if (existing.isEmpty()) {
                 toCreate.addAll(group.getValue());
+            }
+        }
+        if ("VNPAY".equals(request.paymentMethod()) && !toCreate.isEmpty()) {
+            try {
+                paymentServiceClient.requireVnpayEnabled(bearerToken);
+            } catch (ApiException failure) {
+                if (previous.isEmpty()) throw failure;
+                throw ApiException.unavailable(
+                        "VNPAY_CHECKOUT_PARTIALLY_CREATED",
+                        "VNPay hiện không khả dụng. Một số đơn đã được tạo. Vui lòng kiểm tra các đơn đó trước khi đặt lại.");
             }
         }
         Map<String, CartItemView> priced = orderPricing.reprice(toCreate);
