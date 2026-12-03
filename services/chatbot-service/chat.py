@@ -50,6 +50,7 @@ SEARCH_RETRIES = ["Tìm bằng hình ảnh thế nào?", "Sản phẩm bán ch�
 ORDER_NOUN = re.compile(r"\bdon\b")
 CANCEL = re.compile(r"\bhuy\b")
 OPEN_ORDERS = {"type": "open_orders", "label": "Đơn hàng của tôi"}
+OPEN_TICKETS = {"type": "open_tickets", "label": "Xem phiếu hỗ trợ"}
 OTHER = re.compile(r"\b(kia|con lai|khac)\b")
 THAT = re.compile(r"\b(do|nay|ay|vua roi|vua xem|tren)\b")
 
@@ -262,10 +263,10 @@ class ChatService:
         if not created:
             return result("handoff", f"Phiếu hỗ trợ #{ticket['_id']} của bạn đang chờ quản trị viên VMarket xử lý, "
                                      f"bạn không cần gửi lại. Nếu cần gấp, bạn có thể liên hệ qua {contact}.",
-                          handoff=True, ticket_id=ticket["_id"])
+                          handoff=True, ticket_id=ticket["_id"], actions=[OPEN_TICKETS])
         return result("handoff", f"Mình đã tạo phiếu hỗ trợ #{ticket['_id']} để quản trị viên VMarket xem xét. "
                                  f"Với vấn đề về một sản phẩm hoặc đơn hàng cụ thể, bạn cũng có thể {SELLER_HINT}.",
-                      handoff=True, ticket_id=ticket["_id"])
+                      handoff=True, ticket_id=ticket["_id"], actions=[OPEN_TICKETS])
 
 
 def result(intent, reply, sources=(), handoff=False, ticket_id=None, login_required=False, actions=(),

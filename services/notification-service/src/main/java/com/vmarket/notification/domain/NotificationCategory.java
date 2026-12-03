@@ -14,7 +14,8 @@ public enum NotificationCategory {
 	PAYMENT("Thanh toán & hoàn tiền", EnumSet.of(NotificationType.PAYMENT_SUCCEEDED,
 			NotificationType.PAYMENT_FAILED, NotificationType.RETURN_RESOLVED, NotificationType.PAYMENT_REFUNDED)),
 	SHOP("Gian hàng & sản phẩm", EnumSet.of(NotificationType.SHOP_APPROVED, NotificationType.SHOP_REINSTATED,
-			NotificationType.SHOP_SUSPENDED, NotificationType.PRODUCT_REMOVED, NotificationType.PRODUCT_RESTORED));
+			NotificationType.SHOP_SUSPENDED, NotificationType.PRODUCT_REMOVED, NotificationType.PRODUCT_RESTORED)),
+	SUPPORT("Hỗ trợ khách hàng", EnumSet.of(NotificationType.SUPPORT_TICKET_REPLIED));
 
 	private final String label;
 	private final Set<NotificationType> types;

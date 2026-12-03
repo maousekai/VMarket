@@ -11,11 +11,13 @@ from starlette.exceptions import HTTPException
 from auth import identify, require
 from chat import ChatService, unavailable
 from diagnostics import log_failure
+from events import SUPPORT_TICKET_REPLIED, EventPublisher
 from knowledge import KnowledgeIndex, create_embedder
 from llm import Answerer
 from manage import ingest_faq
 from orders import OrderClient
-from schemas import (CONVERSATION_ID, ChatError, ChatRequest, cursor_of, error_response, parse_cursor,
+from schemas import (CONVERSATION_ID, ChatError, ChatRequest, TicketReplyRequest, cursor_of, error_response,
+                     parse_cursor,
                      public_conversation, public_message,
                      public_ticket)
 from settings import Settings
@@ -38,14 +40,17 @@ logging.getLogger("uvicorn.error").addFilter(UpgradeNoise())
 
 BASE = "/api/ai/chat"
 CONVERSATION = re.compile(CONVERSATION_ID)
+TICKET_ID = re.compile(r"[0-9A-F]{12}|T\d{1,6}")
+TICKET_STATUS = r"^(OPEN|ANSWERED|CLOSED|DUPLICATE)$"
 
 
-def create_app(settings=None, store=None, embedder=None, answerer=None, orders=None):
+def create_app(settings=None, store=None, embedder=None, answerer=None, orders=None, publisher=None):
     settings = settings or Settings.load()
     store = store or ChatStore(settings)
     embedder = embedder or create_embedder(settings)
     answerer = answerer or Answerer(settings)
     orders = orders or OrderClient(settings)
+    publisher = publisher or EventPublisher(settings)
 
     def prepare():
         store.ensure_indexes()
@@ -127,11 +132,50 @@ def create_app(settings=None, store=None, embedder=None, answerer=None, orders=N
                 "hasMore": more, "nextCursor": cursor_of(found[0]) if more else None}
 
     @app.get(BASE + "/tickets")
-    async def tickets(request: Request):
+    async def tickets(request: Request, status: str | None = Query(None, pattern=TICKET_STATUS)):
         """A buyer sees their own tickets; an ADMIN sees every ticket to follow up."""
         user = require(identity(request))
-        found = await owned(store.list_tickets, None if user.admin else user.user_id)
+        found = await owned(store.list_tickets, None if user.admin else user.user_id, 100, status)
         return {"tickets": [public_ticket(t, user.admin) for t in found]}
+
+    async def visible_ticket(user, ticket_id):
+        """Phieu cua chinh nguoi hoi (ADMIN: moi phieu); phieu nguoi khac giong nhu khong ton tai."""
+        found = None
+        if TICKET_ID.fullmatch(ticket_id):
+            found = await owned(store.ticket, ticket_id, None if user.admin else user.user_id)
+        if not found:
+            raise ChatError(404, "TICKET_NOT_FOUND", "Không tìm thấy phiếu hỗ trợ")
+        return found
+
+    @app.get(BASE + "/tickets/{ticket_id}")
+    async def ticket(request: Request, ticket_id: str):
+        user = require(identity(request))
+        return public_ticket(await visible_ticket(user, ticket_id), user.admin)
+
+    @app.post(BASE + "/tickets/{ticket_id}/replies")
+    async def reply_ticket(request: Request, ticket_id: str, body: TicketReplyRequest):
+        """Muc H: ADMIN tra loi (co the dong luon); nguoi mua duoc bao qua notification-service."""
+        user = require(identity(request))
+        if not user.admin:
+            raise ChatError(403, "FORBIDDEN", "Chỉ quản trị viên được trả lời phiếu hỗ trợ")
+        await visible_ticket(user, ticket_id)
+        updated = await owned(store.reply_ticket, ticket_id, user.user_id, body.message, body.close)
+        if not updated:
+            raise ChatError(409, "TICKET_CLOSED", "Phiếu hỗ trợ đã đóng")
+        await asyncio.to_thread(publisher.publish, SUPPORT_TICKET_REPLIED, {
+            "ticketId": updated["_id"], "userId": updated["userId"], "conversationId": updated.get("conversationId"),
+            "status": updated["status"], "message": body.message[:300]})
+        return public_ticket(updated, True)
+
+    @app.post(BASE + "/tickets/{ticket_id}/close")
+    async def close_ticket(request: Request, ticket_id: str):
+        """Nguoi mua dong phieu cua minh khi da duoc giai quyet; ADMIN dong bat ky phieu nao."""
+        user = require(identity(request))
+        await visible_ticket(user, ticket_id)
+        updated = await owned(store.close_ticket, ticket_id, None if user.admin else user.user_id)
+        if not updated:
+            raise ChatError(409, "TICKET_CLOSED", "Phiếu hỗ trợ đã đóng")
+        return public_ticket(updated, user.admin)
 
     @app.get(BASE + "/health")
     async def health():

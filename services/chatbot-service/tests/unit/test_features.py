@@ -227,6 +227,50 @@ class CancelOrder(unittest.TestCase):
         self.assertTrue(h.ask("hủy đơn").json()["loginRequired"])
 
 
+ADMIN = bearer(user="01JRX8Z0M0P8QF3W9K2T7Y6ADM", roles=("ADMIN",))
+
+
+class SupportTickets(unittest.TestCase):
+    def open(self, h, user=ALICE):
+        body = h.ask("Tôi muốn gặp nhân viên hỗ trợ", bearer(user=user)).json()
+        self.assertEqual(body["actions"][0]["type"], "open_tickets")
+        return body["handoff"]["ticketId"]
+
+    def test_admin_reply_notifies_the_buyer_and_shows_in_their_ticket(self):
+        h = Features()
+        ticket = self.open(h)
+        response = h.client.post(f"{BASE}/tickets/{ticket}/replies", headers=ADMIN,
+                                 json={"message": "Shop sẽ gửi bù hàng cho bạn trong hôm nay."})
+        self.assertEqual((response.status_code, response.json()["status"]), (200, "ANSWERED"))
+        self.assertEqual(h.events.sent[0][0], "SupportTicketReplied")
+        self.assertEqual(h.events.sent[0][1]["userId"], ALICE)
+        mine = h.client.get(f"{BASE}/tickets/{ticket}", headers=bearer()).json()
+        self.assertEqual(mine["replies"][0]["message"], "Shop sẽ gửi bù hàng cho bạn trong hôm nay.")
+        self.assertNotIn("userId", mine)
+        answered = h.client.get(f"{BASE}/tickets?status=ANSWERED", headers=ADMIN).json()["tickets"]
+        self.assertEqual([t["id"] for t in answered], [ticket])
+
+    def test_only_admins_reply_and_tickets_stay_private(self):
+        h = Features()
+        ticket = self.open(h)
+        self.assertEqual(h.client.post(f"{BASE}/tickets/{ticket}/replies", headers=bearer(),
+                                       json={"message": "x"}).status_code, 403)
+        self.assertEqual(h.client.get(f"{BASE}/tickets/{ticket}", headers=bearer(user=BOB)).status_code, 404)
+        self.assertEqual(h.client.post(f"{BASE}/tickets/{ticket}/close", headers=bearer(user=BOB)).status_code, 404)
+        self.assertEqual(h.events.sent, [])
+
+    def test_buyer_closes_and_a_closed_ticket_is_final(self):
+        h = Features()
+        ticket = self.open(h)
+        closed = h.client.post(f"{BASE}/tickets/{ticket}/close", headers=bearer()).json()
+        self.assertEqual(closed["status"], "CLOSED")
+        self.assertIsNotNone(closed["closedAt"])
+        again = h.client.post(f"{BASE}/tickets/{ticket}/replies", headers=ADMIN, json={"message": "Muộn rồi"})
+        self.assertEqual(again.status_code, 409)
+        # Phieu cu da dong: hoi lai thi mo phieu moi.
+        self.assertNotEqual(self.open(h), ticket)
+
+
 class Suggestions(unittest.TestCase):
     def test_answers_carry_follow_up_suggestions(self):
         h = Features()

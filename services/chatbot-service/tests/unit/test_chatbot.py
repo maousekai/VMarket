@@ -10,6 +10,7 @@ import jwt
 from fastapi.testclient import TestClient
 
 from auth import identify
+from events import NullPublisher
 from knowledge import HashingEmbedder, KnowledgeIndex, RemoteEmbedder, normalize, product_chunk, split_markdown
 from llm import NO_ANSWER, Answerer
 from main import create_app
@@ -131,8 +132,28 @@ class MemoryStore:
     def ticket_owner(self, conversation_id):
         return next((t["userId"] for t in self.tickets if t["conversationId"] == conversation_id), None)
 
-    def list_tickets(self, user_id=None, limit=100):
-        return [t for t in self.tickets if user_id is None or t["userId"] == user_id]
+    def list_tickets(self, user_id=None, limit=100, status=None):
+        return [t for t in self.tickets if (user_id is None or t["userId"] == user_id)
+                and (status is None or t["status"] == status)]
+
+    def ticket(self, ticket_id, user_id=None):
+        return next((t for t in self.tickets if t["_id"] == ticket_id and user_id in (None, t["userId"])), None)
+
+    def reply_ticket(self, ticket_id, admin_id, message, close):
+        found = self.ticket(ticket_id)
+        if not found or found["status"] not in ("OPEN", "ANSWERED"):
+            return None
+        moment = now()
+        found.setdefault("replies", []).append({"by": "ADMIN", "adminId": admin_id, "message": message, "at": moment})
+        found.update(status="CLOSED" if close else "ANSWERED", updatedAt=moment, **({"closedAt": moment} if close else {}))
+        return found
+
+    def close_ticket(self, ticket_id, user_id=None):
+        found = self.ticket(ticket_id, user_id)
+        if not found or found["status"] not in ("OPEN", "ANSWERED"):
+            return None
+        found.update(status="CLOSED", closedAt=now(), updatedAt=now())
+        return found
 
 
 def order(order_id=ORDER, status="SHIPPED"):
@@ -186,10 +207,10 @@ class Harness:
         self.settings = replace(Settings(jwt_secret=SECRET), **changes)
         self.store, self.embedder = MemoryStore(), HashingEmbedder()
         ingest_faq(self.store, self.embedder)
-        self.orders, self.provider = OrderService(), Provider()
+        self.orders, self.provider, self.events = OrderService(), Provider(), NullPublisher()
         self.app = create_app(self.settings, self.store, self.embedder,
                               Answerer(self.settings, httpx.MockTransport(self.provider)),
-                              OrderClient(self.settings, httpx.MockTransport(self.handler())))
+                              OrderClient(self.settings, httpx.MockTransport(self.handler())), self.events)
         self.client = TestClient(self.app)
 
     def handler(self):

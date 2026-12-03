@@ -56,6 +56,9 @@ public final class EventType {
 	public static final String RETURN_REQUESTED = "ReturnRequested";
 	public static final String RETURN_RESOLVED = "ReturnResolved";
 
+	/** Chatbot Service (Python) phát khi quản trị viên trả lời / đóng phiếu hỗ trợ. Xem {@link SupportTicketReplied}. */
+	public static final String SUPPORT_TICKET_REPLIED = "SupportTicketReplied";
+
 	/** Hành vi xem (Recommendation), thêm giỏ (Cart), mua (Order) → Recommendation huấn luyện gợi ý. Xem {@link UserBehaviorTracked}. */
 	public static final String USER_BEHAVIOR_TRACKED = "UserBehaviorTracked";
 

@@ -76,6 +76,8 @@ app:
       # Review PR 68 lan 2: bao nguoi mua da hoan tien; bao admin chuyen chua phan cong duoc.
       - PaymentRefunded
       - DeliveryAssignmentFailed
+      # chatbot-service: quan tri vien tra loi phieu ho tro -> bao nguoi mua.
+      - SupportTicketReplied
   notification:
     # Khoa API noi bo: goi order-service (nguoi mua / gian hang cua don),
     # auth-service (email nguoi nhan) va shop-service (chu gian hang).
