@@ -271,6 +271,41 @@ class SupportTickets(unittest.TestCase):
         self.assertNotEqual(self.open(h), ticket)
 
 
+class Feedback(unittest.TestCase):
+    def test_owner_rates_an_answer_and_admin_sees_the_disliked_ones(self):
+        h = Features()
+        body = h.ask("Chính sách đổi trả như thế nào?", bearer()).json()
+        url = f"{BASE}/messages/{body['messageId']}/feedback"
+        self.assertEqual(h.client.post(url, headers=bearer(), json={"rating": "up"}).status_code, 200)
+        changed = h.client.post(url, headers=bearer(), json={"rating": "down", "comment": "Thiếu phí ship"})
+        self.assertEqual(changed.json(), {"messageId": body["messageId"], "rating": "down"})
+        self.assertEqual(h.client.post(url, headers=bearer(user=BOB), json={"rating": "up"}).status_code, 404)
+        self.assertEqual(h.client.post(url, json={"rating": "up"}).status_code, 401)
+        self.assertEqual(h.client.post(url, headers=bearer(), json={"rating": "meh"}).status_code, 400)
+        page = h.client.get(f"{BASE}/conversations/{body['conversationId']}/messages", headers=bearer()).json()
+        self.assertEqual(page["messages"][-1]["feedback"], "down")
+        insights = h.client.get(f"{BASE}/admin/insights", headers=ADMIN).json()
+        self.assertEqual(insights["feedback"], {"up": 0, "down": 1})
+        self.assertEqual(insights["disliked"][0]["question"], "Chính sách đổi trả như thế nào?")
+        self.assertEqual(insights["disliked"][0]["comment"], "Thiếu phí ship")
+
+    def test_refused_questions_are_counted_without_who_asked(self):
+        h = Features()
+        for _ in range(2):
+            h.ask("Thủ đô của nước Pháp là gì?", bearer())
+        h.ask("thời tiết Đà Nẵng ngày mai")
+        insights = h.client.get(f"{BASE}/admin/insights", headers=ADMIN).json()
+        self.assertEqual(insights["unanswered"][0]["question"], "Thủ đô của nước Pháp là gì?")
+        self.assertEqual(insights["unanswered"][0]["count"], 2)
+        self.assertNotIn("userId", insights["unanswered"][0])
+        self.assertEqual(h.client.get(f"{BASE}/admin/insights", headers=bearer()).status_code, 403)
+
+    def test_a_storage_hiccup_while_counting_does_not_break_the_reply(self):
+        h = Features()
+        h.store.record_unanswered = lambda question: (_ for _ in ()).throw(ConnectionError("down"))
+        self.assertEqual(h.ask("Thủ đô của nước Pháp là gì?").json()["intent"], "out_of_scope")
+
+
 class Suggestions(unittest.TestCase):
     def test_answers_carry_follow_up_suggestions(self):
         h = Features()

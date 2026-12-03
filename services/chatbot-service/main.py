@@ -16,8 +16,8 @@ from knowledge import KnowledgeIndex, create_embedder
 from llm import Answerer
 from manage import ingest_faq
 from orders import OrderClient
-from schemas import (CONVERSATION_ID, ChatError, ChatRequest, TicketReplyRequest, cursor_of, error_response,
-                     parse_cursor,
+from schemas import (CONVERSATION_ID, ChatError, ChatRequest, FeedbackRequest, TicketReplyRequest, cursor_of,
+                     error_response, iso, parse_cursor,
                      public_conversation, public_message,
                      public_ticket)
 from settings import Settings
@@ -41,6 +41,7 @@ logging.getLogger("uvicorn.error").addFilter(UpgradeNoise())
 BASE = "/api/ai/chat"
 CONVERSATION = re.compile(CONVERSATION_ID)
 TICKET_ID = re.compile(r"[0-9A-F]{12}|T\d{1,6}")
+MESSAGE_ID = re.compile(r"[0-9a-f]{32}|m[0-9]{1,6}")
 TICKET_STATUS = r"^(OPEN|ANSWERED|CLOSED|DUPLICATE)$"
 
 
@@ -176,6 +177,29 @@ def create_app(settings=None, store=None, embedder=None, answerer=None, orders=N
         if not updated:
             raise ChatError(409, "TICKET_CLOSED", "Phiếu hỗ trợ đã đóng")
         return public_ticket(updated, user.admin)
+
+    @app.post(BASE + "/messages/{message_id}/feedback")
+    async def feedback(request: Request, message_id: str, body: FeedbackRequest):
+        """Muc I: 👍 / 👎 cho mot cau tra loi trong hoi thoai cua chinh minh (bam lai thi doi danh gia)."""
+        user = require(identity(request))
+        if not MESSAGE_ID.fullmatch(message_id) or not await owned(store.rate, user.user_id, message_id, body.rating,
+                                                                   body.comment):
+            raise ChatError(404, "MESSAGE_NOT_FOUND", "Không tìm thấy câu trả lời")
+        return {"messageId": message_id, "rating": body.rating}
+
+    @app.get(BASE + "/admin/insights")
+    async def insights(request: Request, limit: int = Query(20, ge=1, le=100)):
+        """Muc I: cau hoi bi tu choi nhieu nhat va cau tra loi bi cham 👎, de bo sung kho tri thuc."""
+        user = require(identity(request))
+        if not user.admin:
+            raise ChatError(403, "FORBIDDEN", "Chỉ quản trị viên được xem thống kê trợ lý")
+        top, down, counts = await owned(store.insights, limit)
+        return {"feedback": counts,
+                "unanswered": [{"question": q["question"], "count": q["count"], "lastAskedAt": iso(q["lastAskedAt"])}
+                               for q in top],
+                "disliked": [{"messageId": m["_id"], "question": m.get("question"), "answer": m["content"],
+                              "intent": m.get("intent"), "comment": (m.get("feedback") or {}).get("comment"),
+                              "at": iso(m["feedback"]["at"])} for m in down]}
 
     @app.get(BASE + "/health")
     async def health():

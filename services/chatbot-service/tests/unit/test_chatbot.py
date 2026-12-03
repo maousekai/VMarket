@@ -49,6 +49,7 @@ class MemoryStore:
 
     def __init__(self):
         self.knowledge, self.conversations, self.messages, self.tickets = {}, {}, [], []
+        self.unanswered = {}
         self.fail, self.indexed = False, 0
 
     def check(self):
@@ -135,6 +136,26 @@ class MemoryStore:
     def list_tickets(self, user_id=None, limit=100, status=None):
         return [t for t in self.tickets if (user_id is None or t["userId"] == user_id)
                 and (status is None or t["status"] == status)]
+
+    def rate(self, user_id, message_id, rating, comment=None):
+        found = next((m for m in self.messages if m["_id"] == message_id and m["userId"] == user_id
+                      and m["role"] == "assistant"), None)
+        if found:
+            found["feedback"] = {"rating": rating, "at": now(), **({"comment": comment} if comment else {})}
+        return found is not None
+
+    def record_unanswered(self, question):
+        self.check()
+        key = " ".join(question.lower().split())
+        entry = self.unanswered.setdefault(key, {"question": question, "count": 0})
+        entry.update(count=entry["count"] + 1, lastAskedAt=now())
+
+    def insights(self, limit=20):
+        top = sorted(self.unanswered.values(), key=lambda q: -q["count"])[:limit]
+        down = [m for m in self.messages if (m.get("feedback") or {}).get("rating") == "down"][-limit:][::-1]
+        asked = {m["turnId"]: m["content"] for m in self.messages if m["role"] == "user"}
+        counts = {r: sum(1 for m in self.messages if (m.get("feedback") or {}).get("rating") == r) for r in ("up", "down")}
+        return top, [{**m, "question": asked.get(m["turnId"])} for m in down], counts
 
     def ticket(self, ticket_id, user_id=None):
         return next((t for t in self.tickets if t["_id"] == ticket_id and user_id in (None, t["userId"])), None)

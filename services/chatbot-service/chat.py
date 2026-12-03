@@ -145,7 +145,7 @@ class ChatService:
             return result("small_talk", greeting)
         hits = await self.call(self.index.search, message)
         if not hits:
-            return self.refusal()
+            return await self.unanswered(message)
         if not self.settings.llm_configured:
             # No LLM configured: quote the best matching chunk instead of generating.
             return result("answer", hits[0][0]["text"], sources=[source_of(hits[0][0])])
@@ -156,7 +156,7 @@ class ChatService:
             log_failure("llm_answer_failed", error)
             raise unavailable() from None
         if reply is None:
-            return self.refusal()
+            return await self.unanswered(message)
         return result("answer", reply, sources=[source_of(chunk) for chunk, _ in hits])
 
     async def cancel(self, identity, order_id, code):
@@ -245,6 +245,14 @@ class ChatService:
         pairs = [(turn["user"], turn["assistant"]) for turn in by_turn.values()
                  if "user" in turn and turn.get("assistant", {}).get("intent") == "answer"]
         return [m for pair in pairs[-turns:] for m in pair]
+
+    async def unanswered(self, message):
+        """Muc I: ghi lai cau hoi chua tra loi duoc (khong kem nguoi hoi) de admin bo sung tri thuc."""
+        try:
+            await asyncio.to_thread(self.store.record_unanswered, message)
+        except Exception as error:
+            log_failure("chat_unanswered_failed", error)
+        return self.refusal()
 
     def refusal(self):
         return result("out_of_scope",
