@@ -37,19 +37,31 @@ Thêm sản phẩm (theo biến thể như màu sắc, kích cỡ) vào giỏ h�
 
 ## Hủy đơn hàng
 
-Bạn được hủy đơn khi đơn chưa được người bán xác nhận. Khi đơn đã được xác nhận và đang chuẩn bị hàng, bạn cần liên hệ người bán. Hủy đơn thì tồn kho được hoàn lại; đơn đã thanh toán được ghi nhận hoàn tiền.
+Bạn được hủy đơn khi đơn đang "Chờ thanh toán" hoặc "Chờ xác nhận" (người bán chưa xác nhận). Hủy trong chi tiết đơn, hoặc nhắn trợ lý "hủy đơn #mã đơn" rồi bấm xác nhận. Khi đơn đã được xác nhận và đang chuẩn bị hàng, bạn cần liên hệ người bán. Hủy đơn thì tồn kho được hoàn lại; đơn đã thanh toán VNPay được ghi nhận hoàn tiền.
 
 ## Các trạng thái của đơn hàng
 
-Đơn hàng đi qua các trạng thái: Chờ thanh toán, Chờ xác nhận, Đang chuẩn bị, Chờ giao (đã phân công shipper), Đang giao, Đã giao, Hoàn thành. Ngoài ra có các nhánh Đã hủy và Trả hàng/Hoàn tiền. Đơn "Đã giao" tự chuyển "Hoàn thành" sau 7 ngày nếu không có yêu cầu trả hàng.
+Đơn hàng đi qua các trạng thái: Chờ thanh toán (đơn VNPay chưa trả tiền), Chờ xác nhận, Đang chuẩn bị hàng, Đang giao, Đã giao, Hoàn thành. Ngoài ra có các nhánh Đã hủy, Giao không thành công (đang hoàn về shop) và Đã hoàn trả cho shop. Đơn "Đã giao" tự chuyển "Hoàn thành" sau 7 ngày nếu không có yêu cầu trả hàng.
 
 ## Theo dõi đơn hàng và vị trí shipper giao hàng
 
-Bạn xem lịch sử và chi tiết đơn trong mục đơn hàng của mình. Khi đơn đang giao, bạn xem được vị trí shipper theo thời gian thực trên bản đồ cùng trạng thái đơn. Bạn cũng có thể hỏi chatbot "đơn hàng của tôi tới đâu rồi" sau khi đăng nhập để tra cứu trạng thái đơn.
+Bạn xem lịch sử và chi tiết đơn trong mục Đơn hàng của tôi, chọn "Theo dõi giao hàng". Bản đồ vị trí shipper chỉ hiện sau khi shipper đã lấy hàng, kèm đường đi dự kiến theo đường bộ và thời gian còn lại; trước đó bạn thấy các bước: chờ gian hàng bàn giao, đang tìm shipper, đã có shipper. Tên và số điện thoại shipper hiện khi đơn đã được phân công. Bạn cũng có thể hỏi trợ lý "đơn hàng của tôi tới đâu rồi" sau khi đăng nhập.
 
 ## Giao hàng thất bại, giao lại
 
-VMarket giao hàng bằng đội shipper nội bộ. Nếu giao thất bại, đơn được giao lại tối đa 2 lần. Quá số lần giao lại, đơn chuyển sang quy trình hoàn về gian hàng và được xử lý hoàn tiền nếu đã thanh toán.
+VMarket giao hàng bằng đội shipper nội bộ. Mỗi đơn được giao tối đa 3 lần, hai lần giao cách nhau ít nhất 2 giờ. Shipper ghi lý do mỗi lần thất bại: không liên lạc được khách, khách hẹn giao lại, sự cố phía shipper… thì đơn được giao lại; khách từ chối nhận hàng hoặc sai địa chỉ thì đơn được hoàn về gian hàng ngay. Hết 3 lần mà chưa giao được, đơn chuyển sang hoàn về gian hàng; khi gian hàng xác nhận đã nhận lại hàng, đơn đã thanh toán VNPay được hoàn tiền. Bạn hỏi trợ lý "đơn #mã đơn sao giao thất bại" để xem lý do và giờ giao lại dự kiến.
+
+## Phí giao hàng, phí ship bao nhiêu
+
+Hiện VMarket miễn phí giao hàng cho mọi đơn, tổng tiền bạn trả bằng tiền hàng. Phí giao không phụ thuộc khoảng cách hay số lượng sản phẩm.
+
+## Khu vực giao hàng, có giao tỉnh khác không, giao trong bao lâu
+
+VMarket hiện giao trong thành phố Đà Nẵng, gồm 7 khu: Hải Châu, Thanh Khê, Sơn Trà, Ngũ Hành Sơn, Liên Chiểu, Cẩm Lệ và Hòa Vang. Chưa giao ra tỉnh khác. Sau khi người bán bàn giao hàng, hệ thống tìm shipper đang trong ca ở khu phù hợp; đơn thường được giao trong ngày, thời gian còn lại hiện trên bản đồ theo dõi.
+
+## Một giỏ hàng nhiều gian hàng thì giao thế nào
+
+Giỏ có sản phẩm của nhiều gian hàng được tách thành các đơn riêng theo từng gian hàng. Mỗi đơn có mã, trạng thái và lượt giao riêng, nên các đơn có thể tới vào thời điểm khác nhau.
 
 ## Đánh giá sản phẩm
 
@@ -77,4 +89,8 @@ Bạn tìm sản phẩm theo tên hoặc mô tả, gõ tiếng Việt có dấu 
 
 ## Liên hệ hỗ trợ, khiếu nại
 
-Với thắc mắc về một sản phẩm hoặc đơn hàng cụ thể, bạn liên hệ người bán qua trang gian hàng. Khi có tranh chấp giữa người mua và người bán, quản trị viên VMarket tiếp nhận và xử lý khiếu nại. Bạn cũng có thể nhắn chatbot "gặp nhân viên hỗ trợ" để tạo phiếu hỗ trợ gửi quản trị viên.
+Với thắc mắc về một sản phẩm hoặc đơn hàng cụ thể, bạn liên hệ người bán qua trang gian hàng. Khi có tranh chấp giữa người mua và người bán, quản trị viên VMarket tiếp nhận và xử lý khiếu nại. Bạn cũng có thể nhắn trợ lý "gặp nhân viên hỗ trợ" để tạo phiếu hỗ trợ gửi quản trị viên. Khi quản trị viên trả lời, bạn nhận thông báo và xem câu trả lời trong mục Phiếu hỗ trợ của trợ lý; bạn có thể đóng phiếu khi đã được giải quyết.
+
+## Trợ lý VMarket làm được gì
+
+Trợ lý trả lời chính sách mua hàng, đổi trả, thanh toán, giao hàng; tìm sản phẩm theo tên và khoảng giá (ví dụ "tìm áo polo dưới 300k"); tra cứu trạng thái, giao hàng, thanh toán và hoàn tiền của đơn của bạn; hủy đơn chưa được xác nhận; tạo phiếu hỗ trợ gửi quản trị viên. Trợ lý nhớ đơn và sản phẩm vừa nhắc trong cuộc trò chuyện, nên bạn hỏi tiếp "còn đơn thứ 2 thì sao" được. Bạn đánh giá 👍/👎 mỗi câu trả lời để trợ lý được cải thiện.
