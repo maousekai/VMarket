@@ -5,6 +5,7 @@ import unittest
 import httpx
 import jwt
 
+from products import product_query
 from test_chatbot import ALICE, BOB, BASE, ORDER, SECRET, Harness, bearer, order
 
 PRODUCTS = {
@@ -119,6 +120,77 @@ class OrderDetails(unittest.TestCase):
         body = h.ask(f"kiểm tra đơn {ORDER}", bearer(user=BOB)).json()
         self.assertIn("không tìm thấy", body["reply"])
         self.assertIn(f"Đơn {ORDER}: Đang giao", h.ask(f"kiểm tra đơn {ORDER}", bearer()).json()["reply"])
+
+
+class ProductSearch(unittest.TestCase):
+    def test_price_and_keyword_filters_are_parsed(self):
+        cases = {
+            "tìm áo polo dưới 300k": {"q": "ao polo", "maxPrice": 300000},
+            "có bán gốm từ 100 nghìn đến 1 triệu không": {"q": "gom", "minPrice": 100000, "maxPrice": 1000000},
+            "tim tai nghe re nhat": {"q": "tai nghe", "sort": "PRICE_ASC"},
+            "gợi ý quà tặng bán chạy": {"q": "qua tang", "sort": "BEST_SELLING"},
+        }
+        for question, expected in cases.items():
+            wanted, params = product_query(question)
+            self.assertTrue(wanted, question)
+            for key, value in expected.items():
+                self.assertEqual(params.get(key), value, question)
+        for faq in ("tìm sản phẩm bằng hình ảnh", "làm sao để tìm sản phẩm", "tư vấn giúp tôi"):
+            self.assertFalse(product_query(faq)[0], faq)
+
+    def test_search_returns_live_product_cards_and_actions(self):
+        h = Features()
+        body = h.ask("tìm áo polo dưới 300k").json()
+        self.assertEqual(body["intent"], "product_search")
+        self.assertEqual([p["id"] for p in body["products"]], ["p1", "p2"])
+        self.assertEqual(body["products"][0]["image"], "https://img.test/p1.jpg")
+        self.assertIn("Áo polo nam – 250.000 ₫ (còn hàng, 4.5★)", body["reply"])
+        self.assertIn("tạm hết hàng", body["reply"])
+        self.assertEqual(h.backend.searches[0]["maxPrice"], "300000")
+        self.assertEqual(h.provider.bodies, [])
+
+    def test_explicit_search_without_results_says_so(self):
+        h = Features()
+        body = h.ask("tìm gốm dưới 10k").json()
+        self.assertEqual((body["intent"], body["products"]), ("product_search", []))
+        self.assertIn("chưa tìm thấy", body["reply"])
+
+    def test_product_service_outage_falls_back_to_the_knowledge_base(self):
+        h = Harness()  # backend nay khong co product-service: tim kiem loi -> FAQ / tu choi
+        body = h.ask("tư vấn mua cổ phiếu nào").json()
+        self.assertEqual(body["intent"], "out_of_scope")
+
+
+class FollowUps(unittest.TestCase):
+    def test_follow_up_about_a_listed_product(self):
+        h = Features()
+        first = h.ask("tìm áo polo dưới 300k", bearer()).json()
+        conversation = first["conversationId"]
+        body = h.ask("sản phẩm 1 còn size L không", bearer(), conversationId=conversation).json()
+        self.assertEqual(body["intent"], "product")
+        self.assertIn("Áo polo nam", body["reply"])
+        self.assertIn("L: hết hàng", body["reply"])
+        self.assertNotIn("M: còn", body["reply"])
+        second = h.ask("cái thứ hai giá bao nhiêu", bearer(), conversationId=conversation).json()
+        self.assertIn("Gốm Hội An: 180.000 ₫ – 220.000 ₫", second["reply"])
+
+    def test_follow_up_about_a_listed_order(self):
+        h = Features()
+        other = "01JC4X9Q2W5R8T6V8N0P4S6A2C"
+        h.orders.orders[ALICE] = [order(), order(other, "PENDING")]
+        first = h.ask("đơn hàng của tôi tới đâu rồi", bearer()).json()
+        conversation = first["conversationId"]
+        second = h.ask("còn đơn thứ 2 thì sao", bearer(), conversationId=conversation).json()
+        self.assertEqual(second["intent"], "order_lookup")
+        self.assertIn(f"Đơn {other}: Chờ xác nhận", second["reply"])
+        third = h.ask("đơn kia thì sao", bearer(), conversationId=conversation).json()
+        self.assertIn(f"Đơn {ORDER}: Đang giao", third["reply"])
+
+    def test_context_belongs_to_one_conversation(self):
+        h = Features()
+        h.ask("tìm áo polo dưới 300k", bearer())
+        fresh = h.ask("sản phẩm 1 còn hàng không", bearer()).json()
+        self.assertNotEqual(fresh["intent"], "product")
 
 
 class Suggestions(unittest.TestCase):

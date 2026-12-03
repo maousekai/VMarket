@@ -34,6 +34,8 @@ class ChatStore:
         db = self.client[settings.db_name]
         self.conversations, self.messages = db["conversations"], db["messages"]
         self.knowledge, self.tickets = db["knowledge_chunks"], db["support_tickets"]
+        # Muc I: cau hoi chua tra loi duoc (khong kem userId), gom theo noi dung da chuan hoa.
+        self.unanswered = db["unanswered_questions"]
 
     def ensure_indexes(self):
         self.conversations.create_index([("userId", ASCENDING), ("updatedAt", DESCENDING)])
@@ -43,6 +45,10 @@ class ChatStore:
         self.tickets.create_index([("userId", ASCENDING), ("createdAt", DESCENDING)])
         self.tickets.create_index([("createdAt", DESCENDING)])  # An ADMIN lists every ticket, newest first.
         self.tickets.create_index([("conversationId", ASCENDING)])
+        self.tickets.create_index([("status", ASCENDING), ("createdAt", DESCENDING)])
+        self.unanswered.create_index([("count", DESCENDING)])
+        self.unanswered.create_index([("lastAskedAt", DESCENDING)])
+        self.messages.create_index([("feedback.rating", ASCENDING), ("feedback.at", DESCENDING)], sparse=True)
         self.mark_duplicate_tickets()
         # At most one OPEN ticket per conversation, so concurrent hand-off requests cannot open two.
         self.tickets.create_index([("userId", ASCENDING), ("conversationId", ASCENDING)], unique=True,
@@ -102,11 +108,52 @@ class ChatStore:
                                            "messageCount": 0, "createdAt": asked, "updatedAt": asked})
         reply = {**base, "_id": uuid.uuid4().hex, "position": 1, "role": "assistant", "content": answer["reply"],
                  "intent": answer["intent"], "sources": answer["sources"]}
+        for extra in ("actions", "products", "suggestions"):
+            if answer.get(extra):
+                reply[extra] = answer[extra]
         self.messages.insert_many([
             {**base, "_id": uuid.uuid4().hex, "position": 0, "role": "user", "content": question}, reply])
+        changes = {"updatedAt": asked}
+        if answer.get("context"):
+            changes.update({"context." + key: value for key, value in answer["context"].items()})
         self.conversations.update_one({"_id": conversation_id, "userId": user_id},
-                                      {"$inc": {"messageCount": 2}, "$set": {"updatedAt": asked}})
+                                      {"$inc": {"messageCount": 2}, "$set": changes})
         return conversation_id, reply["_id"]
+
+    def context(self, user_id, conversation_id):
+        """Muc F: don / san pham vua nhac toi trong hoi thoai (chi cua chinh chu)."""
+        found = self.conversations.find_one({"_id": conversation_id, "userId": user_id}, {"context": 1})
+        return (found or {}).get("context") or {}
+
+    # ---- Feedback (muc I) ----
+    def rate(self, user_id, message_id, rating, comment=None):
+        """Danh gia mot cau tra loi cua tro ly; chi chu hoi thoai danh gia duoc. True neu tim thay."""
+        feedback = {"rating": rating, "at": now()}
+        if comment:
+            feedback["comment"] = comment
+        result = self.messages.update_one({"_id": message_id, "userId": user_id, "role": "assistant"},
+                                          {"$set": {"feedback": feedback}})
+        return result.matched_count == 1
+
+    def record_unanswered(self, question):
+        key = " ".join(question.lower().split())[:200]
+        self.unanswered.update_one({"_id": key}, {"$inc": {"count": 1}, "$set": {"lastAskedAt": now()},
+                                                  "$setOnInsert": {"question": question[:300], "firstAskedAt": now()}},
+                                   upsert=True)
+
+    def insights(self, limit=20):
+        """Admin: cau hoi bi tu choi nhieu nhat va cac cau tra loi bi cham 👎 gan day."""
+        top = list(self.unanswered.find().sort("count", DESCENDING).limit(limit))
+        down = list(self.messages.find({"feedback.rating": "down"}, {"content": 1, "intent": 1, "feedback": 1,
+                                                                       "turnId": 1, "conversationId": 1})
+                    .sort("feedback.at", DESCENDING).limit(limit))
+        questions = {}
+        turns = [m["turnId"] for m in down if m.get("turnId")]
+        if turns:
+            for asked in self.messages.find({"turnId": {"$in": turns}, "role": "user"}, {"turnId": 1, "content": 1}):
+                questions[asked["turnId"]] = asked["content"]
+        counts = {rating: self.messages.count_documents({"feedback.rating": rating}) for rating in ("up", "down")}
+        return top, [{**m, "question": questions.get(m.get("turnId"))} for m in down], counts
 
     # ---- SupportTicket ----
     def open_ticket(self, user_id, conversation_id, question):
@@ -141,6 +188,35 @@ class ChatStore:
         ticket = self.tickets.find_one({"conversationId": conversation_id}, {"userId": 1})
         return ticket["userId"] if ticket else None
 
-    def list_tickets(self, user_id=None, limit=100):
-        return list(self.tickets.find({} if user_id is None else {"userId": user_id})
-                    .sort("createdAt", DESCENDING).limit(limit))
+    def list_tickets(self, user_id=None, limit=100, status=None):
+        query = {} if user_id is None else {"userId": user_id}
+        if status:
+            query["status"] = status
+        return list(self.tickets.find(query).sort("createdAt", DESCENDING).limit(limit))
+
+    def ticket(self, ticket_id, user_id=None):
+        query = {"_id": ticket_id}
+        if user_id is not None:
+            query["userId"] = user_id
+        return self.tickets.find_one(query)
+
+    def reply_ticket(self, ticket_id, admin_id, message, close):
+        """Admin tra loi (va co the dong) phieu. Phieu da dong / trung thi khong sua duoc: tra ve None."""
+        reply = {"by": "ADMIN", "adminId": admin_id, "message": message, "at": now()}
+        changes = {"$push": {"replies": reply}, "$set": {"updatedAt": reply["at"],
+                                                          "status": "CLOSED" if close else "ANSWERED"}}
+        if close:
+            changes["$set"]["closedAt"] = reply["at"]
+        # ANSWERED van cho phep tra loi tiep; chi OPEN / ANSWERED moi doi duoc.
+        return self.tickets.find_one_and_update({"_id": ticket_id, "status": {"$in": ["OPEN", "ANSWERED"]}}, changes,
+                                                return_document=ReturnDocument.AFTER)
+
+    def close_ticket(self, ticket_id, user_id=None):
+        """Nguoi mua (chi phieu cua minh) hoac admin dong phieu."""
+        query = {"_id": ticket_id, "status": {"$in": ["OPEN", "ANSWERED"]}}
+        if user_id is not None:
+            query["userId"] = user_id
+        moment = now()
+        return self.tickets.find_one_and_update(query, {"$set": {"status": "CLOSED", "closedAt": moment,
+                                                                 "updatedAt": moment}},
+                                                return_document=ReturnDocument.AFTER)

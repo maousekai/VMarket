@@ -3,9 +3,13 @@ import asyncio
 import re
 import uuid
 
+import httpx
+
 from diagnostics import log_failure
 from knowledge import normalize
-from orders import order_intent, short_code
+from orders import HOW_TO, order_intent, short_code
+from products import (MAX_CARDS, card, describe_product, describe_results, explicit, ordinal, product_query,
+                      product_reference)
 from schemas import ChatError
 
 HANDOFF = re.compile(r"nhan vien|tu van vien|ho tro vien|nguoi that|gap nguoi|noi chuyen voi nguoi|tao phieu"
@@ -38,6 +42,39 @@ SUGGESTIONS = {
     "out_of_scope": ["Trợ lý VMarket làm được gì?", "Chính sách đổi trả thế nào?", "Gặp nhân viên hỗ trợ"],
     "handoff": ["Đơn hàng của tôi đâu rồi?", "Chính sách đổi trả thế nào?"],
 }
+
+
+PRODUCT_FOLLOW_UPS = ["Sản phẩm 1 còn hàng không?", "Có loại nào rẻ hơn không?", "Phí ship bao nhiêu?"]
+SEARCH_RETRIES = ["Tìm bằng hình ảnh thế nào?", "Sản phẩm bán chạy", "Gặp nhân viên hỗ trợ"]
+ORDER_NOUN = re.compile(r"\bdon\b")
+OTHER = re.compile(r"\b(kia|con lai|khac)\b")
+THAT = re.compile(r"\b(do|nay|ay|vua roi|vua xem|tren)\b")
+
+
+def order_from_context(message, context):
+    """Muc F: "don thu 2", "don do", "con don kia" -> ma don day du tu lan tra loi truoc, hoac None."""
+    ids = context.get("orderIds") or []
+    current = context.get("orderId")
+    text = " ".join(normalize(message))
+    if not ORDER_NOUN.search(text) or not (ids or current) or HOW_TO.search(text):
+        return None
+    index = ordinal(text, len(ids)) if ids else None
+    if index is not None:
+        return ids[index] if 0 <= index < len(ids) else None
+    if OTHER.search(text):
+        others = [i for i in ids if i != current]
+        return others[0] if len(others) == 1 or (others and current) else None
+    if THAT.search(text):
+        return current
+    return None
+
+
+def product_actions(item):
+    actions = [{"type": "view_product", "label": "Xem sản phẩm", "productId": item["id"]}]
+    if item.get("variantId"):
+        actions.append({"type": "add_to_cart", "label": "Thêm vào giỏ", "productId": item["id"],
+                        "variantId": item["variantId"]})
+    return actions
 
 
 def source_of(chunk):
@@ -79,14 +116,23 @@ class ChatService:
     async def answer(self, identity, message, conversation_id, created):
         if HANDOFF.search(" ".join(normalize(message))):
             return await self.handoff(identity, message, conversation_id)
+        # Muc F: don / san pham vua nhac toi trong hoi thoai nay (chi nguoi da dang nhap moi co hoi thoai).
+        context = {}
+        if identity is not None and not created:
+            context = await self.call(self.store.context, identity.user_id, conversation_id)
         asks_order, order_id = order_intent(message)
         code = None if order_id else short_code(message)
-        if asks_order or code:
+        if not (order_id or code):
+            order_id = order_from_context(message, context)
+        if asks_order or code or order_id:
             if identity is None:
                 return result("order_lookup", "Bạn vui lòng đăng nhập để mình tra cứu đơn hàng của bạn nhé.",
                               login_required=True)
-            text, actions, context = await self.orders.lookup(identity, order_id, code)
-            return result("order_lookup", text, actions=actions, context=context)
+            text, actions, found = await self.orders.lookup(identity, order_id, code)
+            return result("order_lookup", text, actions=actions, context=found)
+        product = await self.product_answer(message, context)
+        if product:
+            return product
         greeting = small_talk(message)
         if greeting:
             return result("small_talk", greeting)
@@ -105,6 +151,32 @@ class ChatService:
         if reply is None:
             return self.refusal()
         return result("answer", reply, sources=[source_of(chunk) for chunk, _ in hits])
+
+    async def product_answer(self, message, context):
+        """Muc E + F: cau hoi tiep ve san pham vua hien, hoac tim san pham moi tu product-service."""
+        referenced = product_reference(message, context.get("productIds") or [])
+        if referenced:
+            product = await self.orders.product(referenced)
+            if product:
+                item = card(product)
+                return result("product", describe_product(product, message), products=[item],
+                              actions=product_actions(item), suggestions=PRODUCT_FOLLOW_UPS)
+        wanted, params = product_query(message)
+        if not wanted:
+            return None
+        try:
+            found = await self.orders.search_products(params)
+        except (httpx.HTTPError, ValueError) as error:
+            # product-service loi: de FAQ / tu choi tra loi nhu truoc, khong lam hong luot chat.
+            log_failure("product_search_failed", error)
+            return None
+        cards = [card(p) for p in found if isinstance(p, dict) and p.get("id")][:MAX_CARDS]
+        if not cards and not explicit(message):
+            return None
+        actions = [action for item in cards[:1] for action in product_actions(item)] if len(cards) == 1 else []
+        return result("product_search", describe_results(params, cards), products=cards, actions=actions,
+                      suggestions=PRODUCT_FOLLOW_UPS if cards else SEARCH_RETRIES,
+                      context={"productIds": [c["id"] for c in cards]} if cards else None)
 
     async def history(self, user_id, conversation_id):
         """Earlier answered turns as context. Order lookups stay out: they never reach the LLM provider."""
