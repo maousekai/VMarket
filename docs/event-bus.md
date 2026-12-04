@@ -193,6 +193,9 @@ lượng hoặc thêm lại sau đó.
   xử lý lại khi khôi phục consumer nếu phải hoàn nguyên Cart sớm hơn.
   Đối soát các đơn VNPay được thanh toán sau khi hoàn nguyên Order vì bản
   Order cũ có thể để lại các dòng đã mua trong giỏ.
+- Nếu cần hoàn nguyên Payment, hoàn nguyên Order và các bản web/mobile đang
+  gọi `GET /api/payments/methods` trước để các bản đang chạy có endpoint tương
+  thích.
 - Đơn đang chờ VNPay vẫn giữ sản phẩm trong giỏ. Người mua có thể đặt thêm đơn
   và giữ thêm tồn kho đến khi đơn chờ được thanh toán hoặc huỷ. Order đặt
   timeout kết nối và đọc là 2 giây khi kiểm tra phương thức. Cuộc gọi lỗi hoặc
