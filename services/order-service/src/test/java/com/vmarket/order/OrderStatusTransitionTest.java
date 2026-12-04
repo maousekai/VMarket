@@ -223,6 +223,19 @@ class OrderStatusTransitionTest {
     }
 
     @Test
+    void paymentRefundedFinishesTheRefundOnceAndIgnoresOrdersNotWaitingForOne() {
+        String id = order(OrderStatus.CANCELLED, "VNPAY", PaymentStatus.REFUND_PENDING);
+        payments.refunded(id);
+        payments.refunded(id);
+        assertState(id, OrderStatus.CANCELLED, PaymentStatus.REFUNDED);
+        String legacy = order(OrderStatus.CANCELLED, "VNPAY", PaymentStatus.UNPAID);
+        payments.refunded(legacy);
+        assertState(legacy, OrderStatus.CANCELLED, PaymentStatus.UNPAID);
+        payments.refunded("missing-order");
+        assertThat(events.count()).isZero();
+    }
+
+    @Test
     void refundRequestRequiresPriorPaymentAndHappensOnce() {
         var order = new Order();
         order.setStatus(OrderStatus.PENDING);
@@ -231,6 +244,9 @@ class OrderStatusTransitionTest {
         assertThatThrownBy(order::markPaid).isInstanceOf(IllegalOrderTransitionException.class);
         order.markRefundPending();
         assertThatThrownBy(order::markRefundPending).isInstanceOf(IllegalOrderTransitionException.class);
+        order.markRefunded();
+        assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.REFUNDED);
+        assertThatThrownBy(order::markRefunded).isInstanceOf(IllegalOrderTransitionException.class);
     }
 
     // ---- Illegal transitions ----

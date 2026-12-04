@@ -199,6 +199,11 @@ public class Order extends BaseEntity {
 		movePayment(PaymentStatus.REFUND_PENDING);
 	}
 
+	/** Payment-service đã hoàn xong khoản tiền đang chờ hoàn (PaymentRefunded). */
+	public void markRefunded() {
+		movePayment(PaymentStatus.REFUNDED);
+	}
+
 	private void movePayment(PaymentStatus next) {
 		if (!paymentStatus.canTransitionTo(next)) {
 			throw new IllegalOrderTransitionException(getId(), paymentStatus, next);

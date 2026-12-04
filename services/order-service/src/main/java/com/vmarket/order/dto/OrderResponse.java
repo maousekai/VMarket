@@ -52,10 +52,14 @@ public record OrderResponse(
 		@Schema(description = "Kinh độ điểm giao; có thể null")
 		Double longitude,
 
-		@Schema(example = "PAID", allowableValues = {"UNPAID", "PAID", "REFUND_PENDING"},
+		@Schema(example = "PAID", allowableValues = {"UNPAID", "PAID", "REFUND_PENDING", "REFUNDED"},
 				description = "Trạng thái thanh toán theo đơn. PAID dựa trên PaymentSucceeded với VNPAY"
 						+ " hoặc DELIVERED với COD. Payment-service xác nhận thu COD qua COD_COLLECTED."
-						+ " REFUND_PENDING nghĩa là đơn đang chờ payment-service xử lý hoàn tiền.")
+						+ " REFUND_PENDING nghĩa là đơn đang chờ payment-service xử lý hoàn tiền;"
+						+ " REFUNDED chỉ khi payment-service báo đã hoàn xong (PaymentRefunded)."
+						+ " Đơn đã huỷ hoặc hoàn về shop TRƯỚC khi có trục thanh toán (migration V15) giữ"
+						+ " UNPAID dù có thể đã thu/hoàn tiền: với các đơn cũ đó field này không đáng tin,"
+						+ " xem payment-service.")
 		String paymentStatus) {
 
 	public static OrderResponse from(Order order) {

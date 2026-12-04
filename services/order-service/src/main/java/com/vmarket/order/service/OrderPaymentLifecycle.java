@@ -9,10 +9,12 @@ import com.vmarket.order.event.Outbox;
 import com.vmarket.order.repository.OrderRepository;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class OrderPaymentLifecycle {
@@ -40,6 +42,24 @@ public class OrderPaymentLifecycle {
             outbox.add(
                     EventType.ORDER_STATUS_CHANGED,
                     new OrderStatusChanged(id, "CANCELLED", "CANCELLED", order.getPaymentMethod()));
+        }
+    }
+
+    /**
+     * PaymentRefunded: payment-service đã hoàn tiền xong → REFUND_PENDING kết thúc ở REFUNDED. Sự kiện
+     * giao lại hoặc tới khi đơn không chờ hoàn (ví dụ đơn cũ trước V15 vẫn UNPAID) thì bỏ qua, không
+     * ném lỗi để message không rơi vào DLQ.
+     */
+    @Transactional
+    public void refunded(String id) {
+        var optional = repository.lock(id);
+        if (optional.isEmpty()) return;
+        var order = optional.get();
+        if (order.getPaymentStatus() == PaymentStatus.REFUND_PENDING) {
+            order.markRefunded();
+        } else if (order.getPaymentStatus() != PaymentStatus.REFUNDED) {
+            log.warn("PaymentRefunded cho đơn {} đang ở paymentStatus={}; bỏ qua", id,
+                    order.getPaymentStatus());
         }
     }
 
