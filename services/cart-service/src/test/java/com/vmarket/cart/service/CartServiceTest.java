@@ -324,6 +324,48 @@ class CartServiceTest {
 	}
 
 	@Test
+	void paidOrderRemovesPurchasedLineAfterCheckoutRefreshesShopAndPrice() {
+		String userId = "user-1";
+		cartService.addItem(userId, add("p1", "red", "shop-1", 2, "1000"));
+		var original = cartService.items(userId).get(0);
+		var payment = new CartItemsPurchased("order-1", userId, List.of(
+				new CartItemsPurchased.Item("p1", "red", original.updatedAt().toString())));
+		catalog.list("p1", "red", "shop-2", new BigDecimal("1500"));
+		var checkout = new CheckoutService(cartService, catalog);
+
+		assertThat(checkout.validate(userId).issues()).extracting(issue -> issue.type())
+				.containsExactly(CheckoutService.TYPE_SHOP_CHANGED);
+		assertThat(checkout.validate(userId).issues()).extracting(issue -> issue.type())
+				.containsExactly(CheckoutService.TYPE_PRICE_CHANGED);
+		assertThat(cartService.items(userId)).singleElement().satisfies(item -> {
+			assertThat(item.shopId()).isEqualTo("shop-2");
+			assertThat(item.unitPrice()).isEqualByComparingTo("1500");
+			assertThat(item.updatedAt()).isEqualTo(original.updatedAt());
+		});
+
+		cartService.removePurchasedItems(payment);
+
+		assertThat(cartService.getCart(userId).groups()).isEmpty();
+	}
+
+	@Test
+	void getCartAcceptsLegacyLinesWithoutAnUpdateTimestamp() {
+		store.put("cart:user-1", """
+				{"items":[
+					{"productId":"p1","shopId":"shop-1","quantity":1,"unitPrice":1000,
+					 "updatedAt":"2026-12-01T00:00:00Z"},
+					{"productId":"p2","shopId":"shop-1","quantity":1,"unitPrice":2000}
+				]}
+				""");
+		cartService.refreshPrice("user-1", "p2", null, new BigDecimal("2100"));
+
+		CartResponse cart = cartService.getCart("user-1");
+		assertThat(cart.totalAmount()).isEqualByComparingTo("3100");
+		assertThat(cart.updatedAt()).isEqualTo(Instant.parse("2026-12-01T00:00:00Z"));
+		assertThat(cart.groups().get(0).items().get(1).updatedAt()).isNull();
+	}
+
+	@Test
 	void removeItemDeletesOnlyThatItem() {
 		cartService.addItem("user-1", add("p1", "red", "shop-1", 1, "100000"));
 		cartService.addItem("user-1", add("p1", "blue", "shop-1", 1, "100000"));

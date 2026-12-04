@@ -50,7 +50,7 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 public class CartService {
 
-	/** Một item trong giỏ (bản lưu nội bộ trên Redis). */
+	/** Một item trong giỏ. {@code updatedAt} ghi lại lần sửa gần nhất của người mua. */
 	public record StoredItem(
 			String productId,
 			String variantId,
@@ -204,7 +204,7 @@ public class CartService {
 			}
 			items.set(items.indexOf(existing), new StoredItem(
 					existing.productId(), existing.variantId(), existing.shopId(),
-					existing.quantity(), currentPrice, existing.addedAt(), Instant.now()));
+					existing.quantity(), currentPrice, existing.addedAt(), existing.updatedAt()));
 			save(userId, new CartDocument(items));
 		} finally {
 			lock.unlock();
@@ -228,7 +228,7 @@ public class CartService {
 			}
 			items.set(items.indexOf(existing), new StoredItem(
 					existing.productId(), existing.variantId(), currentShopId,
-					existing.quantity(), existing.unitPrice(), existing.addedAt(), Instant.now()));
+					existing.quantity(), existing.unitPrice(), existing.addedAt(), existing.updatedAt()));
 			save(userId, new CartDocument(items));
 		} finally {
 			lock.unlock();
@@ -401,7 +401,7 @@ public class CartService {
 			byShop.computeIfAbsent(item.shopId(), id -> new ArrayList<>()).add(item);
 			totalQuantity += item.quantity();
 			total = total.add(item.unitPrice().multiply(BigDecimal.valueOf(item.quantity())));
-			if (latest == null || item.updatedAt().isAfter(latest)) {
+			if (item.updatedAt() != null && (latest == null || item.updatedAt().isAfter(latest))) {
 				latest = item.updatedAt();
 			}
 		}

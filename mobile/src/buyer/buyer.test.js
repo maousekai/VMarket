@@ -216,6 +216,17 @@ describe('cart', () => {
 })
 
 describe('checkout', () => {
+  it('offers COD before submitting when the saved VNPay choice is unavailable', async () => {
+    setCheckout({ addressId: 'addr-1', paymentMethod: 'VNPAY' })
+    isVnpayEnabled.mockResolvedValueOnce(false)
+    await render(<CheckoutScreen />)
+
+    expect(await screen.findByText('Đặt 2 đơn COD')).toBeTruthy()
+    expect(screen.queryByText('Đặt 2 đơn và thanh toán VNPay')).toBeNull()
+    expect(getCheckout().paymentMethod).toBe('COD')
+    expect(checkoutOrders).not.toHaveBeenCalled()
+  })
+
   it('updates the confirmation to COD after the server rejects a stale VNPay choice', async () => {
     setCheckout({ addressId: 'addr-1', paymentMethod: 'VNPAY' })
     checkoutOrders.mockRejectedValueOnce({

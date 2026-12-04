@@ -4,6 +4,7 @@ import { getApiError } from '../api/client'
 import {
   checkoutOrders,
   getCart,
+  isVnpayEnabled,
   listMyAddresses,
   newIdempotencyKey,
   PAYMENT_METHOD,
@@ -23,12 +24,14 @@ export default function CheckoutScreen() {
   const [state, setState] = useState({ loading: true, cart: null, addresses: [], error: '' })
   const [placing, setPlacing] = useState(false)
   const [error, setError] = useState('')
+  const [vnpayEnabled, setVnpayEnabled] = useState(false)
   const [reviewOrders, setReviewOrders] = useState(false)
   const attempt = useRef(null)
   const groups = state.cart?.groups || []
   const shops = useShopLookup(groups.map((group) => group.shopId))
   const address = pickAddress(state.addresses, checkout.addressId)
   const cod = checkout.paymentMethod === PAYMENT_METHOD.cod
+  const checkingVnpay = !cod && !vnpayEnabled
   const total = groups.reduce((sum, group) => sum + Number(group.subtotal || 0), 0)
 
   const load = useCallback(async () => {
@@ -44,8 +47,27 @@ export default function CheckoutScreen() {
     load()
   }, [load])
 
+  useEffect(() => {
+    if (cod) return undefined
+    let current = true
+    isVnpayEnabled()
+      .catch(() => false)
+      .then((enabled) => {
+        if (!current) return
+        if (enabled) {
+          setVnpayEnabled(true)
+        } else {
+          setError('VNPay hiện không khả dụng. Bạn có thể đặt hàng COD.')
+          setCheckout({ paymentMethod: PAYMENT_METHOD.cod })
+        }
+      })
+    return () => {
+      current = false
+    }
+  }, [cod])
+
   async function place() {
-    if (reviewOrders) return
+    if (checkingVnpay || reviewOrders) return
     const items = groups.flatMap((group) =>
       group.items.map((item) => ({ productId: item.productId, variantId: item.variantId || null })),
     )
@@ -70,6 +92,7 @@ export default function CheckoutScreen() {
       const apiError = getApiError(failure)
       if (apiError.code === 'VNPAY_UNAVAILABLE') {
         attempt.current = null
+        setVnpayEnabled(false)
         setCheckout({ paymentMethod: PAYMENT_METHOD.cod })
       }
       if (apiError.code === 'VNPAY_CHECKOUT_PARTIALLY_CREATED') setReviewOrders(true)
@@ -80,15 +103,18 @@ export default function CheckoutScreen() {
   }
 
   return (
-    <Screen title={cod ? 'Đặt hàng COD' : 'Đặt hàng · VNPay'} footer={<BuyerNav active="cart" />}>
-      {state.loading && <Loading />}
+    <Screen
+      title={checkingVnpay ? 'Đặt hàng' : cod ? 'Đặt hàng COD' : 'Đặt hàng · VNPay'}
+      footer={<BuyerNav active="cart" />}
+    >
+      {(state.loading || checkingVnpay) && <Loading />}
       {state.error ? <Notice tone="danger">{state.error}</Notice> : null}
       {!state.loading && !groups.length && !state.error ? (
         <Card title="Giỏ hàng trống">
           <Body>Không còn sản phẩm nào để đặt.</Body>
         </Card>
       ) : null}
-      {groups.length > 0 && (
+      {!checkingVnpay && groups.length > 0 && (
         <>
           <Caption>
             {cod

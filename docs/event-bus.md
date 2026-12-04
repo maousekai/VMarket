@@ -175,8 +175,28 @@ when mapping prices into order or payment amounts.
 
 Order phát `CartItemsPurchased` cùng transaction chuyển đơn VNPay sang `PENDING`
 sau khi nhận `PaymentSucceeded`. Cart chỉ xoá những dòng khớp sản phẩm, biến thể
-và `updatedAt` tại lúc đặt hàng. Gửi lại sự kiện vẫn giữ các dòng đã được thêm
-lại hoặc chỉnh sửa sau đó.
+và `updatedAt` tại lúc đặt hàng. Kiểm tra giỏ có thể cập nhật giá và gian hàng
+mà vẫn giữ `updatedAt`. Gửi lại sự kiện vẫn giữ các dòng người mua đã sửa số
+lượng hoặc thêm lại sau đó.
+
+#### Triển khai và rollback dọn giỏ VNPay
+
+- Merge #66 vào `dev` trước PR #76 để schema Order áp dụng V15, V16 rồi mới
+  đến V17. Cập nhật PR #76 theo `dev` sau khi #66 merge.
+  [PR #66](https://github.com/maousekai/VMarket/pull/66)
+- Triển khai Cart trước để `cart.events` nhận `CartItemsPurchased`, sau đó
+  Payment để phục vụ `GET /api/payments/methods`, rồi Order.
+- Khi rollback, dùng bản Order trước #76 đã có V15/V16. Giữ cột nullable
+  `order_items.cart_updated_at` và lịch sử V17 để lần triển khai lại dùng đúng
+  schema. Sau khi hoàn nguyên Order, chờ outbox và hàng đợi `cart.events` xử lý
+  hết `CartItemsPurchased` đã phát sinh rồi hoàn nguyên Cart. Giữ hàng đợi để
+  xử lý lại khi khôi phục consumer nếu phải hoàn nguyên Cart sớm hơn.
+  Đối soát các đơn VNPay được thanh toán sau khi hoàn nguyên Order vì bản
+  Order cũ có thể để lại các dòng đã mua trong giỏ.
+- Đơn đang chờ VNPay vẫn giữ sản phẩm trong giỏ. Người mua có thể đặt thêm đơn
+  và giữ thêm tồn kho đến khi đơn chờ được thanh toán hoặc huỷ. Order đặt
+  timeout kết nối và đọc là 2 giây khi kiểm tra phương thức. Cuộc gọi lỗi hoặc
+  hết thời gian chờ sẽ khiến lần đặt VNPay trả về `VNPAY_UNAVAILABLE`.
 
 ### 5.1. `ShopApproved` / `ShopSuspended` (PBL6-14)
 
