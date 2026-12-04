@@ -118,7 +118,8 @@ paths:
       operationId: insights
       description: >-
         ADMIN only. Rating totals, the questions the assistant refused most often (stored without who
-        asked) and the latest answers rated down, to grow the knowledge base.
+        asked, personal data masked, kept CHAT_UNANSWERED_RETENTION_DAYS) and the latest answers rated
+        down, to grow the knowledge base.
       security: [{bearerAuth: []}]
       parameters:
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
@@ -192,7 +193,9 @@ paths:
   /api/ai/chat/tickets/{ticketId}/close:
     post:
       operationId: closeTicket
-      description: The buyer closes their own ticket once solved; ADMIN closes any. A closed ticket is final.
+      description: >-
+        The buyer closes their own ticket once solved; ADMIN closes any and the buyer is notified
+        (SupportTicketReplied, status CLOSED). A closed ticket is final.
       security: [{bearerAuth: []}]
       parameters:
         - {name: ticketId, in: path, required: true, schema: {type: string}}
@@ -352,8 +355,9 @@ components:
           type: string
           enum: [OPEN, ANSWERED, CLOSED, DUPLICATE]
           description: >-
-            OPEN until an admin replies (ANSWERED); CLOSED is final. One OPEN ticket per conversation:
-            asking again returns it. DUPLICATE marks extra OPEN tickets stored before that rule existed.
+            OPEN until an admin replies (ANSWERED); asking for support again in the same conversation adds
+            a BUYER reply and reopens it (OPEN). CLOSED is final. One OPEN ticket per conversation: asking
+            again returns it. DUPLICATE marks extra OPEN tickets stored before that rule existed.
         question: {type: string}
         conversationId: {type: [string, 'null']}
         createdAt: {type: string, format: date-time}
@@ -364,7 +368,7 @@ components:
           items:
             type: object
             properties:
-              by: {type: string, const: ADMIN}
+              by: {type: string, enum: [ADMIN, BUYER]}
               message: {type: string}
               at: {type: string, format: date-time}
         userId: {type: string, description: Only for role ADMIN}

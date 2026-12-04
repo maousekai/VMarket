@@ -84,11 +84,15 @@ Cả ba được lưu cùng lịch sử. Đơn và sản phẩm vừa hiện đ�
 ## Phiếu hỗ trợ và đánh giá
 
 - Phiếu đi `OPEN` → `ANSWERED` (admin trả lời: `POST /tickets/{id}/replies`, `close: true` để đóng luôn)
-  → `CLOSED`. Người mua đóng phiếu của mình bằng `POST /tickets/{id}/close`. Phiếu đã đóng là cuối cùng;
-  hỏi lại sẽ mở phiếu mới.
-- Mỗi trả lời phát `SupportTicketReplied` lên Event Bus (`CHAT_EVENTS_ENABLED=true`, cấu hình `RABBITMQ_*`).
-  notification-service báo người mua (in-app, push, email) theo nhóm "Hỗ trợ khách hàng". Gửi sự kiện lỗi
-  chỉ ghi log; câu trả lời vẫn được lưu.
+  → `CLOSED`. Người mua đóng phiếu của mình bằng `POST /tickets/{id}/close`. Nếu sau khi admin trả lời người
+  mua vẫn yêu cầu hỗ trợ trong cùng hội thoại, tin nhắn của họ được thêm vào phiếu (`by: BUYER`) và phiếu
+  quay lại `OPEN`, không tạo phiếu mới. Phiếu đã đóng là cuối cùng; hỏi lại sẽ mở phiếu mới.
+- Mỗi trả lời, và việc admin đóng phiếu, phát `SupportTicketReplied` lên Event Bus (`CHAT_EVENTS_ENABLED=true`,
+  bắt buộc `RABBITMQ_USERNAME` / `RABBITMQ_PASSWORD`). notification-service báo người mua (in-app, push, email)
+  theo nhóm "Hỗ trợ khách hàng". Người mua tự đóng phiếu thì không báo.
+- Sự kiện được gửi trực tiếp, mỗi lần một kết nối, **không qua outbox**: nếu RabbitMQ lỗi đúng lúc đó thì chỉ
+  ghi log `chat_event_failed`, người mua không nhận thông báo (trả lời vẫn được lưu và hiện trong mục Phiếu
+  hỗ trợ). Lưu lượng trả lời phiếu thấp nên chấp nhận được; cần đảm bảo giao thì phải thêm outbox.
 - 👍/👎: `POST /messages/{id}/feedback` (chỉ chủ hội thoại). Admin xem `GET /admin/insights`: tổng đánh
   giá, câu hỏi bị từ chối nhiều nhất, câu trả lời bị chấm 👎 kèm góp ý. Trang web admin "Hỗ trợ & Trợ lý AI".
 
@@ -154,6 +158,7 @@ Bất kỳ endpoint OpenAI-compatible `/chat/completions`. Đặt `LLM_BASE_URL`
 - Nhận diện ý định (đơn, hủy đơn, tìm sản phẩm, câu hỏi tiếp) bằng luật từ khóa tiếng Việt; câu diễn đạt
   lạ có thể rơi vào RAG. Ngữ cảnh hội thoại chỉ có với người đã đăng nhập (khách không có hội thoại).
 - Khoảng giá không ghi đơn vị được hiểu là nghìn đồng ("dưới 300" = 300.000 ₫).
-- Câu hỏi bị từ chối được lưu nguyên văn (không kèm người hỏi) để admin xem; đừng nhập dữ liệu cá nhân
-  vào câu hỏi chung.
+- Câu hỏi bị từ chối và góp ý 👎 được lưu không kèm người hỏi, sau khi che số điện thoại, email, mã đơn,
+  dãy số dài và số nhà (`privacy.py`). Che theo mẫu nên không bắt được mọi dữ liệu cá nhân (ví dụ tên
+  người). Câu hỏi bị từ chối tự xóa sau `CHAT_UNANSWERED_RETENTION_DAYS` ngày (mặc định 90, TTL index).
 - Giới hạn tần suất dùng rate limit theo IP của gateway.
