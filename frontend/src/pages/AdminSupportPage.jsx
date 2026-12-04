@@ -76,7 +76,8 @@ function ReplyDialog({ ticket, onClose, onDone }) {
       )}
       {ticket.replies?.map((reply) => (
         <p key={reply.at} className="chat-ticket-reply">
-          <strong>Đã trả lời</strong> · {formatDateTime(reply.at)}: {reply.message}
+          <strong>{reply.by === 'BUYER' ? 'Người mua hỏi thêm' : 'Đã trả lời'}</strong> ·{' '}
+          {formatDateTime(reply.at)}: {reply.message}
         </p>
       ))}
       <form className="admin-catalog__form" noValidate onSubmit={submit}>

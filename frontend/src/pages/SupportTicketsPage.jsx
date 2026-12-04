@@ -64,10 +64,11 @@ function TicketDetail({ ticketId }) {
           Quản trị viên VMarket chưa trả lời. Bạn sẽ nhận thông báo khi có trả lời.
         </p>
       ) : (
-        <ul className="support-ticket__replies" aria-label="Trả lời của quản trị viên">
+        <ul className="support-ticket__replies" aria-label="Trao đổi về phiếu">
           {ticket.replies.map((reply) => (
             <li key={reply.at} className="chat-ticket-reply">
-              <strong>Quản trị viên</strong> · <small>{formatDateTime(reply.at)}</small>
+              <strong>{reply.by === 'BUYER' ? 'Bạn' : 'Quản trị viên'}</strong> ·{' '}
+              <small>{formatDateTime(reply.at)}</small>
               <p>{reply.message}</p>
             </li>
           ))}

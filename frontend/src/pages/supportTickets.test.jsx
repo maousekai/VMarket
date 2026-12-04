@@ -77,12 +77,17 @@ describe('Support tickets (buyer)', () => {
     getTicket.mockResolvedValue(
       ticket({
         status: 'ANSWERED',
-        replies: [{ by: 'ADMIN', message: 'Shop sẽ gửi bù hàng.', at: '2026-12-01T04:00:00Z' }],
+        replies: [
+          { by: 'ADMIN', message: 'Shop sẽ gửi bù hàng.', at: '2026-12-01T04:00:00Z' },
+          { by: 'BUYER', message: 'Vẫn chưa nhận được.', at: '2026-12-01T04:30:00Z' },
+        ],
       }),
     )
     closeTicket.mockResolvedValue(ticket({ status: 'CLOSED', closedAt: '2026-12-01T05:00:00Z' }))
     renderAt('/support-tickets/ABC123DEF456', <SupportTicketsPage />)
     expect(await screen.findByText('Shop sẽ gửi bù hàng.')).toBeInTheDocument()
+    const followUp = screen.getByText('Vẫn chưa nhận được.').closest('li')
+    expect(followUp).toHaveTextContent(/^Bạn/)
     fireEvent.click(screen.getByRole('button', { name: /đóng phiếu/ }))
     expect(await screen.findByText(/Phiếu #ABC123DEF456 · Đã đóng/)).toBeInTheDocument()
     expect(closeTicket).toHaveBeenCalledWith('ABC123DEF456')
