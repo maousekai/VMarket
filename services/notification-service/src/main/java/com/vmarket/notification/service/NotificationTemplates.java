@@ -117,7 +117,10 @@ public class NotificationTemplates {
 		String title = closed ? "Phiếu hỗ trợ đã được giải quyết" : "Phiếu hỗ trợ có trả lời mới";
 		String excerpt = reply == null || reply.isBlank() ? ""
 				: ": \"" + (reply.length() > 160 ? reply.substring(0, 157) + "..." : reply) + "\"";
-		String body = "Quản trị viên VMarket đã trả lời phiếu #" + ticketId + excerpt;
+		// Admin dong phieu khong kem loi nhan (POST /tickets/{id}/close): bao da dong, khong noi "da tra loi".
+		String body = closed && excerpt.isEmpty()
+				? "Quản trị viên VMarket đã đóng phiếu #" + ticketId + ". Nếu vẫn cần hỗ trợ, bạn hãy hỏi lại trợ lý."
+				: "Quản trị viên VMarket đã trả lời phiếu #" + ticketId + excerpt;
 		String link = "/support-tickets/" + ticketId;
 		return new NotificationMessage(NotificationType.SUPPORT_TICKET_REPLIED, title, body, link,
 				Map.of("ticketId", ticketId), true, email(title + " #" + ticketId, title, body, link, "Xem phiếu hỗ trợ"));
