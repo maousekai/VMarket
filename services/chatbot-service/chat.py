@@ -268,6 +268,11 @@ class ChatService:
                                      f"hoặc liên hệ quản trị viên qua {contact}.", handoff=True, login_required=True)
         # Asking again in the same conversation points back to the ticket that is already waiting.
         ticket, created = await self.call(self.store.open_ticket, identity.user_id, conversation_id, message)
+        if ticket.get("reopened"):
+            # Admin da tra loi nhung nguoi mua van can ho tro: noi tiep vao phieu cu, khong mo phieu moi.
+            return result("handoff", f"Mình đã gửi thêm yêu cầu của bạn vào phiếu hỗ trợ #{ticket['_id']} và mở "
+                                     f"lại phiếu để quản trị viên VMarket xem tiếp.",
+                          handoff=True, ticket_id=ticket["_id"], actions=[OPEN_TICKETS])
         if not created:
             return result("handoff", f"Phiếu hỗ trợ #{ticket['_id']} của bạn đang chờ quản trị viên VMarket xử lý, "
                                      f"bạn không cần gửi lại. Nếu cần gấp, bạn có thể liên hệ qua {contact}.",

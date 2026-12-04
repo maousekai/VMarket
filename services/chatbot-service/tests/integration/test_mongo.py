@@ -119,10 +119,13 @@ class MongoChecks(unittest.TestCase):
 
         self.assertFalse(self.store.rate("bob", reply_id, "down"))
         self.assertTrue(self.store.rate("alice", reply_id, "down", "chưa đúng"))
-        self.store.record_unanswered("Có bán  xe máy không?")
-        self.store.record_unanswered("có bán xe máy không?")
+        self.store.record_unanswered("Có bán  xe máy không? gọi 0905123456")
+        self.store.record_unanswered("có bán xe máy không? gọi 0911222333")
+        ttl = self.store.unanswered.index_information()["unanswered_ttl"]
+        self.assertEqual(ttl["expireAfterSeconds"], 90 * 86400)
         top, disliked, counts = self.store.insights()
         self.assertEqual((top[0]["count"], counts), (2, {"up": 0, "down": 1}))
+        self.assertEqual(top[0]["question"], "Có bán  xe máy không? gọi [số điện thoại]")
         self.assertEqual(disliked[0]["question"], "đơn của tôi")
 
         ticket, _ = self.store.open_ticket("alice", conversation, "cần hỗ trợ")
@@ -130,6 +133,10 @@ class MongoChecks(unittest.TestCase):
         answered = self.store.reply_ticket(ticket["_id"], "admin", "Đã xử lý", False)
         self.assertEqual((answered["status"], len(answered["replies"])), ("ANSWERED", 1))
         self.assertEqual([t["_id"] for t in self.store.list_tickets(status="ANSWERED")], [ticket["_id"]])
+        again, created = self.store.open_ticket("alice", conversation, "vẫn chưa được")
+        self.assertEqual((again["_id"], again["status"], created, again["reopened"]), (ticket["_id"], "OPEN", False, True))
+        self.assertEqual(self.store.open_ticket("alice", conversation, "lần nữa")[0]["_id"], ticket["_id"])
+        self.store.reply_ticket(ticket["_id"], "admin", "Đã gửi bù", False)
         self.assertIsNone(self.store.close_ticket(ticket["_id"], "bob"))
         self.assertEqual(self.store.close_ticket(ticket["_id"], "alice")["status"], "CLOSED")
         self.assertIsNone(self.store.reply_ticket(ticket["_id"], "admin", "thêm", False))

@@ -16,6 +16,7 @@ from llm import NO_ANSWER, Answerer
 from main import create_app
 from manage import faq_chunks, ingest_catalog, ingest_faq
 from orders import OrderClient, describe, order_intent
+from privacy import redact
 from schemas import ChatError, now
 from settings import Settings
 
@@ -121,10 +122,16 @@ class MemoryStore:
         return dict((found or {}).get("context") or {})
 
     def open_ticket(self, user_id, conversation_id, question):
-        found = next((t for t in self.tickets if t["conversationId"] == conversation_id and t["userId"] == user_id
-                      and t["status"] == "OPEN"), None)
+        mine = [t for t in self.tickets if t["conversationId"] == conversation_id and t["userId"] == user_id]
+        found = next((t for t in mine if t["status"] == "OPEN"), None)
         if found:
             return found, False
+        answered = next((t for t in reversed(mine) if t["status"] == "ANSWERED"), None)
+        if answered:
+            moment = now()
+            answered.setdefault("replies", []).append({"by": "BUYER", "message": question, "at": moment})
+            answered.update(status="OPEN", updatedAt=moment)
+            return {**answered, "reopened": True}, False
         ticket = {"_id": f"T{len(self.tickets) + 1}", "userId": user_id, "conversationId": conversation_id,
                   "question": question, "status": "OPEN", "createdAt": now()}
         self.tickets.append(ticket)
@@ -141,11 +148,12 @@ class MemoryStore:
         found = next((m for m in self.messages if m["_id"] == message_id and m["userId"] == user_id
                       and m["role"] == "assistant"), None)
         if found:
-            found["feedback"] = {"rating": rating, "at": now(), **({"comment": comment} if comment else {})}
+            found["feedback"] = {"rating": rating, "at": now(), **({"comment": redact(comment)} if comment else {})}
         return found is not None
 
     def record_unanswered(self, question):
         self.check()
+        question = redact(question)
         key = " ".join(question.lower().split())
         entry = self.unanswered.setdefault(key, {"question": question, "count": 0})
         entry.update(count=entry["count"] + 1, lastAskedAt=now())
@@ -269,9 +277,14 @@ class KnowledgeChecks(unittest.TestCase):
             self.assertEqual(loaded.mongo_uri, "mongodb://localhost:27018/?directConnection=true")
             for bad in ({"AUTH_JWT_SECRET": "short"}, {"RETRIEVAL_MIN_SCORE": "2"}, {"LLM_PROVIDER": "x"},
                         {"APP_ENV": "prod"}, {"LLM_BASE_URL": "http://plain.test/v1"},
-                        {"EMBEDDING_PROVIDER": "openai_compatible"}, {"LLM_ENABLED": "yes"}):
+                        {"EMBEDDING_PROVIDER": "openai_compatible"}, {"LLM_ENABLED": "yes"},
+                        {"CHAT_EVENTS_ENABLED": "true"}, {"CHAT_EVENTS_ENABLED": "true", "RABBITMQ_USERNAME": "u"},
+                        {"CHAT_UNANSWERED_RETENTION_DAYS": "0"}):
                 with self.subTest(bad=bad), self.assertRaises(ValueError):
                     Settings.load(path, bad)
+            events = Settings.load(path, {"CHAT_EVENTS_ENABLED": "true", "RABBITMQ_USERNAME": "vmarket",
+                                          "RABBITMQ_PASSWORD": "secret"})
+            self.assertEqual((events.events_enabled, events.unanswered_days), (True, 90))
         self.assertFalse(Settings().llm_configured)
         self.assertFalse(Settings(llm_url="https://p.test/v1", llm_model="m", llm_key="k").llm_configured)
         self.assertTrue(Settings(**LLM).llm_configured)

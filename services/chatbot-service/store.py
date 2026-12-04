@@ -10,6 +10,7 @@ import uuid
 from pymongo import ASCENDING, DESCENDING, MongoClient, ReplaceOne, ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
+from privacy import redact
 from schemas import now
 
 # A turn's question and reply share createdAt and turnId, so two turns saved in the same millisecond
@@ -31,6 +32,7 @@ class ChatStore:
     def __init__(self, settings, client=None):
         self.client = client or MongoClient(settings.mongo_uri, serverSelectionTimeoutMS=int(settings.mongo_timeout * 1000),
                                             socketTimeoutMS=int(settings.mongo_timeout * 1000), tz_aware=False)
+        self.settings = settings
         db = self.client[settings.db_name]
         self.conversations, self.messages = db["conversations"], db["messages"]
         self.knowledge, self.tickets = db["knowledge_chunks"], db["support_tickets"]
@@ -47,7 +49,11 @@ class ChatStore:
         self.tickets.create_index([("conversationId", ASCENDING)])
         self.tickets.create_index([("status", ASCENDING), ("createdAt", DESCENDING)])
         self.unanswered.create_index([("count", DESCENDING)])
-        self.unanswered.create_index([("lastAskedAt", DESCENDING)])
+        # Cau hoi bi tu choi chi giu `unanswered_days` ngay ke tu lan hoi cuoi (TTL).
+        if "lastAskedAt_-1" in self.unanswered.index_information():
+            self.unanswered.drop_index("lastAskedAt_-1")
+        self.unanswered.create_index([("lastAskedAt", ASCENDING)], name="unanswered_ttl",
+                                     expireAfterSeconds=self.settings.unanswered_days * 86400)
         self.messages.create_index([("feedback.rating", ASCENDING), ("feedback.at", DESCENDING)], sparse=True)
         self.mark_duplicate_tickets()
         # At most one OPEN ticket per conversation, so concurrent hand-off requests cannot open two.
@@ -130,12 +136,13 @@ class ChatStore:
         """Danh gia mot cau tra loi cua tro ly; chi chu hoi thoai danh gia duoc. True neu tim thay."""
         feedback = {"rating": rating, "at": now()}
         if comment:
-            feedback["comment"] = comment
+            feedback["comment"] = redact(comment)
         result = self.messages.update_one({"_id": message_id, "userId": user_id, "role": "assistant"},
                                           {"$set": {"feedback": feedback}})
         return result.matched_count == 1
 
     def record_unanswered(self, question):
+        question = redact(question)
         key = " ".join(question.lower().split())[:200]
         self.unanswered.update_one({"_id": key}, {"$inc": {"count": 1}, "$set": {"lastAskedAt": now()},
                                                   "$setOnInsert": {"question": question[:300], "firstAskedAt": now()}},
@@ -161,6 +168,9 @@ class ChatStore:
 
         One atomic upsert guarded by the unique index, so concurrent requests all get the same ticket.
         """
+        reopened = self.reopen_ticket(user_id, conversation_id, question)
+        if reopened:
+            return {**reopened, "reopened": True}, False
         key = {"userId": user_id, "conversationId": conversation_id, "status": "OPEN"}
         fresh = {"_id": uuid.uuid4().hex[:12].upper(), "question": question, "createdAt": now()}
         try:
@@ -172,6 +182,19 @@ class ChatStore:
             if existing is None:
                 raise
         return (existing, False) if existing else ({**key, **fresh}, True)
+
+    def reopen_ticket(self, user_id, conversation_id, question):
+        """Phieu ANSWERED cua hoi thoai ma nguoi mua van can ho tro: them tin nhan cua ho va mo lai (OPEN),
+        de admin doc tiep tren cung mot phieu thay vi phieu moi."""
+        moment = now()
+        try:
+            return self.tickets.find_one_and_update(
+                {"userId": user_id, "conversationId": conversation_id, "status": "ANSWERED"},
+                {"$set": {"status": "OPEN", "updatedAt": moment},
+                 "$push": {"replies": {"by": "BUYER", "message": question, "at": moment}}},
+                sort=[("createdAt", DESCENDING)], return_document=ReturnDocument.AFTER)
+        except DuplicateKeyError:
+            return None  # Hoi thoai da co phieu OPEN: open_ticket tra ve phieu do.
 
     def mark_duplicate_tickets(self):
         """Tickets opened twice before the unique index existed: keep the oldest OPEN one per conversation."""

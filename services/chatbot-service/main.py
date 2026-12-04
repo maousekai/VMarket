@@ -176,6 +176,11 @@ def create_app(settings=None, store=None, embedder=None, answerer=None, orders=N
         updated = await owned(store.close_ticket, ticket_id, None if user.admin else user.user_id)
         if not updated:
             raise ChatError(409, "TICKET_CLOSED", "Phiếu hỗ trợ đã đóng")
+        if user.admin and updated["userId"] != user.user_id:
+            # Admin dong phieu: bao nguoi mua nhu khi tra loi kem close=true.
+            await asyncio.to_thread(publisher.publish, SUPPORT_TICKET_REPLIED, {
+                "ticketId": updated["_id"], "userId": updated["userId"],
+                "conversationId": updated.get("conversationId"), "status": "CLOSED", "message": None})
         return public_ticket(updated, user.admin)
 
     @app.post(BASE + "/messages/{message_id}/feedback")

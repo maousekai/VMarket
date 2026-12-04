@@ -272,7 +272,44 @@ class SupportTickets(unittest.TestCase):
         self.assertNotEqual(self.open(h), ticket)
 
 
+    def test_asking_again_after_an_answer_reopens_the_same_ticket(self):
+        h = Features()
+        ticket = self.open(h)
+        h.client.post(f"{BASE}/tickets/{ticket}/replies", headers=ADMIN, json={"message": "Đã báo shop."})
+        conversation = h.client.get(f"{BASE}/tickets/{ticket}", headers=bearer()).json()["conversationId"]
+        again = h.ask("Vẫn chưa nhận được, tôi muốn gặp nhân viên hỗ trợ", bearer(),
+                      conversationId=conversation).json()
+        self.assertEqual(again["handoff"]["ticketId"], ticket)
+        self.assertIn("mở lại", again["reply"])
+        mine = h.client.get(f"{BASE}/tickets/{ticket}", headers=bearer()).json()
+        self.assertEqual(mine["status"], "OPEN")
+        self.assertEqual([r["by"] for r in mine["replies"]], ["ADMIN", "BUYER"])
+        self.assertEqual(len(h.client.get(f"{BASE}/tickets", headers=bearer()).json()["tickets"]), 1)
+
+    def test_admin_closing_a_ticket_notifies_the_buyer_but_the_buyer_closing_does_not(self):
+        h = Features()
+        first = self.open(h)
+        h.client.post(f"{BASE}/tickets/{first}/close", headers=bearer())
+        self.assertEqual(h.events.sent, [])
+        second = self.open(h)
+        self.assertEqual(h.client.post(f"{BASE}/tickets/{second}/close", headers=ADMIN).status_code, 200)
+        self.assertEqual(h.events.sent[0][1], {"ticketId": second, "userId": ALICE, "status": "CLOSED",
+                                               "conversationId": h.events.sent[0][1]["conversationId"],
+                                               "message": None})
+
+
 class Feedback(unittest.TestCase):
+    def test_personal_data_is_masked_before_admins_can_read_it(self):
+        h = Features()
+        h.ask("Gọi 0905 123 456 hoặc a.b@gmail.com hỏi thủ đô của Pháp", bearer())
+        body = h.ask("Chính sách đổi trả như thế nào?", bearer()).json()
+        h.client.post(f"{BASE}/messages/{body['messageId']}/feedback", headers=bearer(),
+                      json={"rating": "down", "comment": "Đơn #0P4S6A2B, stk 1234567890123"})
+        insights = h.client.get(f"{BASE}/admin/insights", headers=ADMIN).json()
+        self.assertEqual(insights["unanswered"][0]["question"],
+                         "Gọi [số điện thoại] hoặc [email] hỏi thủ đô của Pháp")
+        self.assertEqual(insights["disliked"][0]["comment"], "Đơn [mã đơn], stk [số]")
+
     def test_owner_rates_an_answer_and_admin_sees_the_disliked_ones(self):
         h = Features()
         body = h.ask("Chính sách đổi trả như thế nào?", bearer()).json()

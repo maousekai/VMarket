@@ -48,9 +48,11 @@ class Settings:
     events_enabled: bool = env_field("CHAT_EVENTS_ENABLED", False, boolean)
     rabbit_host: str = env_field("RABBITMQ_HOST", "localhost")
     rabbit_port: int = env_field("RABBITMQ_PORT", 5672, int)
-    rabbit_user: str = env_field("RABBITMQ_USERNAME", "guest")
-    rabbit_password: str = env_field("RABBITMQ_PASSWORD", "guest")
+    # Khong co mac dinh: bat CHAT_EVENTS_ENABLED ma thieu thong tin dang nhap thi dung khoi dong.
+    rabbit_user: str = env_field("RABBITMQ_USERNAME", "")
+    rabbit_password: str = env_field("RABBITMQ_PASSWORD", "")
     exchange: str = env_field("EVENT_EXCHANGE", "vmarket.events")
+    unanswered_days: int = env_field("CHAT_UNANSWERED_RETENTION_DAYS", 90, int)
     internal_key: str = env_field("INTERNAL_API_KEY", "")
     llm_enabled: bool = env_field("LLM_ENABLED", True, boolean)
     llm_provider: str = env_field("LLM_PROVIDER", "openai_compatible")
@@ -99,6 +101,10 @@ class Settings:
         # HS256 needs a 256-bit key; the Java services reject shorter secrets at startup too.
         if len(self.jwt_secret.encode()) < 32:
             raise ValueError("AUTH_JWT_SECRET must be at least 32 bytes")
+        if self.events_enabled and not (self.rabbit_host and self.rabbit_user and self.rabbit_password):
+            raise ValueError("CHAT_EVENTS_ENABLED needs RABBITMQ_HOST, RABBITMQ_USERNAME and RABBITMQ_PASSWORD")
+        if not 1 <= self.unanswered_days <= 3650:
+            raise ValueError("CHAT_UNANSWERED_RETENTION_DAYS must be between 1 and 3650")
         for value in (self.mongo_timeout, self.order_timeout, self.llm_timeout, self.embedding_timeout,
                       self.refresh_seconds):
             if not math.isfinite(value) or value <= 0:
