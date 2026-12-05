@@ -3,6 +3,7 @@ import { getApiError } from '../services/api/apiClient'
 import { issueTrackingTicket, isTerminalStatus } from '../services/api/deliveryApi'
 
 const RECONNECT_DELAYS_MS = [1000, 2000, 5000, 10000, 15000]
+const ENDED_RECHECK_MS = 30_000
 
 /** URL WebSocket tu server; neu la duong dan tuong doi thi ghep voi origin dang mo. */
 export function resolveSocketUrl(data) {
@@ -62,6 +63,15 @@ export default function useDeliveryTracking(orderId, { enabled = true } = {}) {
       } catch (failure) {
         if (disposed) return
         const status = failure?.response?.status
+        // 409: tam thoi khong theo doi duoc (vua giao xong, hoac lan giao that bai va chuyen con
+        // giao lai). Trang thai trung tinh 'paused': chi bao "da ket thuc" khi trang thai chuyen xac
+        // nhan. Trang cha tai lai chi tiet va tat hook neu chuyen da xong (huy hen gio ben duoi);
+        // neu chuyen van tiep tuc thi thu lai cham.
+        if (status === 409) {
+          setState((previous) => ({ ...previous, connection: 'paused', error: '' }))
+          timer = setTimeout(connect, ENDED_RECHECK_MS)
+          return
+        }
         if (status === 403 || status === 404) {
           finished = true
           setState((previous) => ({

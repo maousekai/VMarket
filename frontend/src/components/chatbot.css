@@ -285,9 +285,24 @@ body:has(.modal-backdrop) .chat-panel {
 }
 
 @media (max-width: 480px) {
+  /* Man hinh hep: nut tron chi co icon de khong de len gia / nut cua the san pham.
+     Nhan van con trong DOM cho trinh doc man hinh. */
   .chat-launcher {
-    right: 16px;
-    bottom: 16px;
+    right: 12px;
+    bottom: 12px;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    font-size: 1.25rem;
+  }
+  .chat-launcher__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .chat-panel {
     right: 16px;

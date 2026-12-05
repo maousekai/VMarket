@@ -30,6 +30,16 @@ describe('delivery labels', () => {
       { status: 'IN_TRANSIT', occurred_at: '2' },
     ])
   })
+
+  it('collapses statuses the buyer sees with the same wording', () => {
+    expect(
+      publicHistory([
+        { status: 'WAITING_ASSIGNMENT', occurred_at: '1' },
+        { status: 'ASSIGNED', occurred_at: '2' },
+        { status: 'PICKED_UP', occurred_at: '3' },
+      ]).map((row) => row.status),
+    ).toEqual(['WAITING_ASSIGNMENT', 'PICKED_UP'])
+  })
 })
 
 describe('areas', () => {
@@ -73,8 +83,11 @@ describe('shipper home', () => {
     expect(safeReturnTo('/profile', ['SHIPPER'])).toBe('/profile')
   })
 
-  it('keeps everyone else on the storefront', () => {
+  it('sends admins to the admin area, buyers and sellers to the storefront', () => {
     expect(safeReturnTo(undefined, ['BUYER'])).toBe('/')
-    expect(safeReturnTo(undefined, ['ADMIN', 'SHIPPER'])).toBe('/')
+    expect(safeReturnTo(undefined, ['ADMIN'])).toBe('/admin')
+    expect(safeReturnTo('/', ['ADMIN', 'SHIPPER'])).toBe('/admin')
+    expect(safeReturnTo(undefined, ['BUYER', 'SELLER'])).toBe('/')
+    expect(safeReturnTo('/cart', ['BUYER', 'SELLER'])).toBe('/cart')
   })
 })
