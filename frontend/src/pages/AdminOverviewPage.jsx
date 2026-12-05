@@ -6,7 +6,7 @@ import { getApiError } from '../services/api/apiClient'
 import { getAdminPlatformStats, listAdminOrders, listAdminReturns } from '../services/api/orderApi'
 import { getAdminShop, getShopCounts, searchAdminShops } from '../services/api/shopApi'
 import { toCsv } from '../utils/csv'
-import { formatDate } from '../utils/formatDate'
+import { formatDate, formatDateTime } from '../utils/formatDate'
 import { ORDER_STATUS_LABELS, shortOrderId } from '../utils/order'
 import {
   formatCompactCurrency,
@@ -55,7 +55,12 @@ function formatRelative(value, now = Date.now()) {
 
 function Change({ value, label }) {
   if (value === null || value === undefined) {
-    return <span className="overview-change overview-change--flat">Mới · so với {label}</span>
+    // Ky truoc bang 0 nen khong tinh duoc %: noi ro thay vi "Moi" mo ho.
+    return (
+      <span className="overview-change overview-change--flat">
+        Chưa có số liệu {label} để so sánh
+      </span>
+    )
   }
   const tone = value > 0 ? 'up' : value < 0 ? 'down' : 'flat'
   return (
@@ -89,7 +94,10 @@ function TrendChart({ daily }) {
   const innerWidth = width - pad.left - pad.right
   const innerHeight = height - pad.top - pad.bottom
   const maxGmv = Math.max(1, ...daily.map((point) => toNumber(point.gmv)))
-  const maxOrders = Math.max(1, ...daily.map((point) => toNumber(point.completedOrders)))
+  // Truc so don chia 4 vach: lam tron len boi cua 4 de vach nao cung la so nguyen khac nhau
+  // (truoc day max = 2 cho ra nhan lap "0, 1, 1, 2, 2").
+  const maxOrders =
+    Math.ceil(Math.max(1, ...daily.map((point) => toNumber(point.completedOrders))) / 4) * 4
   const step = daily.length > 1 ? innerWidth / (daily.length - 1) : 0
   const x = (index) => pad.left + (daily.length > 1 ? index * step : innerWidth / 2)
   const yGmv = (value) => pad.top + innerHeight - (toNumber(value) / maxGmv) * innerHeight
@@ -349,7 +357,8 @@ function downloadReport(range, stats, shopCounts, details) {
   const label = RANGES.find(([value]) => value === range)?.[1] || range
   const rows = [
     ['Báo cáo tổng quan VMarket', label],
-    ['Từ', stats.from, 'Đến', stats.to],
+    // Gio Viet Nam thay vi chuoi UTC tho.
+    ['Từ', formatDateTime(stats.from), 'Đến', formatDateTime(stats.to)],
     [],
     ['Chỉ số', 'Kỳ này', 'Kỳ trước'],
     ['GMV', stats.current.gmv, stats.previous.gmv],
@@ -363,6 +372,8 @@ function downloadReport(range, stats, shopCounts, details) {
     ['Trạng thái', 'Số đơn'],
     ...stats.byStatus.map((row) => [STATUS_LABELS[row.status] || row.status, row.count]),
     [],
+    // Bang theo ngay luon la 30 ngay gan nhat (giong bieu do), khong phu thuoc ky da chon.
+    ['Xu hướng 30 ngày gần nhất'],
     ['Ngày', 'GMV', 'Đơn hoàn tất'],
     ...stats.daily.map((row) => [row.date, row.gmv, row.completedOrders]),
     [],
@@ -580,8 +591,7 @@ export default function AdminOverviewPage() {
                 </>
               }
             >
-              <span className="overview-kpi__alert">{String(disputes.open).padStart(2, '0')}</span>{' '}
-              <small>vụ</small>
+              <span className="overview-kpi__alert">{disputes.open}</span> <small>vụ</small>
             </KpiCard>
           </div>
 
