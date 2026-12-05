@@ -124,9 +124,18 @@ class MongoChecks(unittest.TestCase):
         ttl = self.store.unanswered.index_information()["unanswered_ttl"]
         self.assertEqual(ttl["expireAfterSeconds"], 90 * 86400)
         top, disliked, counts = self.store.insights()
-        self.assertEqual((top[0]["count"], counts), (2, {"up": 0, "down": 1}))
+        self.assertEqual((top[0]["count"], counts), (2, {"up": 0, "down": 1, "downPersonal": 1}))
         self.assertEqual(top[0]["question"], "Có bán  xe máy không? gọi [số điện thoại]")
-        self.assertEqual(disliked[0]["question"], "đơn của tôi")
+        # Tra cuu don bi cham 👎 chi duoc dem, khong dua noi dung vao thong ke.
+        self.assertEqual(disliked, [])
+        general = {"reply": "Đổi trả trong 7 ngày, gọi 0905123456", "intent": "answer", "sources": []}
+        _, general_id = self.store.append_exchange("alice", conversation, "đổi trả a.b@gmail.com", general, False)
+        self.store.messages.update_one({"_id": general_id}, {"$set": {"feedback": {
+            "rating": "down", "at": datetime(2026, 10, 2), "comment": "stk 1234567890123"}}})
+        _, disliked, counts = self.store.insights()
+        self.assertEqual(counts, {"up": 0, "down": 2, "downPersonal": 1})
+        self.assertEqual([(d["question"], d["content"], d["feedback"]["comment"]) for d in disliked],
+                         [("đổi trả [email]", "Đổi trả trong 7 ngày, gọi [số điện thoại]", "stk [số]")])
 
         ticket, _ = self.store.open_ticket("alice", conversation, "cần hỗ trợ")
         self.assertIsNone(self.store.ticket(ticket["_id"], "bob"))
