@@ -86,12 +86,39 @@ class OrderDetails(unittest.TestCase):
     def test_refund_and_payment_state_of_a_cancelled_order(self):
         h = Features()
         h.orders.orders[ALICE] = [{**order(status="CANCELLED"), "paymentMethod": "VNPAY"}]
-        h.backend.payments[ORDER] = {"id": 7, "orderId": ORDER, "method": "VNPAY", "status": "SUCCEEDED"}
-        h.backend.refunds[7] = [{"status": "PENDING"}]
-        self.assertIn("Thanh toán VNPay: đã thanh toán, đang hoàn tiền",
+        h.backend.payments[ORDER] = {"id": 7, "orderId": ORDER, "method": "VNPAY", "status": "SUCCEEDED",
+                                     "amount": 300000}
+        h.backend.refunds[7] = [{"status": "PENDING", "amount": 300000}]
+        self.assertIn("Thanh toán VNPay: đã thanh toán, đang hoàn 300.000 ₫.",
                       h.ask(f"đơn {ORDER} hoàn tiền chưa", bearer()).json()["reply"])
+        h.backend.refunds[7] = [{"status": "COMPLETED", "amount": 300000}]
+        self.assertIn("đã hoàn toàn bộ 300.000 ₫.", h.ask(f"đơn {ORDER} hoàn tiền chưa", bearer()).json()["reply"])
+
+    def test_one_finished_refund_out_of_several_is_not_a_full_refund(self):
+        h = Features()
+        h.orders.orders[ALICE] = [{**order(status="CANCELLED"), "paymentMethod": "VNPAY"}]
+        h.backend.payments[ORDER] = {"id": 7, "orderId": ORDER, "method": "VNPAY", "status": "SUCCEEDED",
+                                     "amount": 300000}
+        # Tra hang mot phan da hoan xong, khoan huy don (phan con lai) van cho.
+        h.backend.refunds[7] = [{"status": "COMPLETED", "amount": 100000}, {"status": "PENDING", "amount": 200000}]
+        reply = h.ask(f"đơn {ORDER} hoàn tiền chưa", bearer()).json()["reply"]
+        self.assertIn("đã hoàn 100.000 ₫, còn 200.000 ₫ đang chờ hoàn.", reply)
+        self.assertNotIn("toàn bộ", reply)
+        h.backend.refunds[7] = [{"status": "COMPLETED", "amount": 100000}, {"status": "COMPLETED", "amount": 200000}]
+        self.assertIn("đã hoàn toàn bộ 300.000 ₫.", h.ask(f"đơn {ORDER} hoàn tiền chưa", bearer()).json()["reply"])
+
+    def test_partial_return_of_a_delivered_order_is_reported_as_partial(self):
+        h = Features()
+        h.orders.orders[ALICE] = [{**order(status="COMPLETED"), "paymentMethod": "VNPAY"}]
+        h.backend.payments[ORDER] = {"id": 7, "orderId": ORDER, "method": "VNPAY", "status": "SUCCEEDED",
+                                     "amount": 300000}
+        h.backend.refunds[7] = [{"status": "COMPLETED", "amount": 100000}]
+        reply = h.ask(f"đơn {ORDER} hoàn tiền chưa", bearer()).json()["reply"]
+        self.assertIn("đã hoàn một phần 100.000 ₫ trên 300.000 ₫.", reply)
+        # Khong biet so tien: khong duoc khang dinh da hoan du.
         h.backend.refunds[7] = [{"status": "COMPLETED"}]
-        self.assertIn("đã hoàn tiền", h.ask(f"đơn {ORDER} hoàn tiền chưa", bearer()).json()["reply"])
+        reply = h.ask(f"đơn {ORDER} hoàn tiền chưa", bearer()).json()["reply"]
+        self.assertIn("đã hoàn một khoản (chưa rõ số tiền)", reply)
 
     def test_short_code_from_the_app_finds_the_order(self):
         h = Features()

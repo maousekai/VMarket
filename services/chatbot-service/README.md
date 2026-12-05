@@ -59,6 +59,9 @@ Docker (context là chính thư mục service): `docker build -t vmarket-chatbot
    Một đơn cụ thể có thêm: tên sản phẩm (product-service), bước giao hàng, shipper, lý do giao thất bại
    và giờ giao lại (delivery-service), trạng thái thanh toán và hoàn tiền (payment-service). Các service
    này được gọi bằng **token của người hỏi**; lỗi ở phần bổ sung chỉ làm câu trả lời ngắn lại.
+   Hoàn tiền được tính theo số tiền của từng khoản: "đang hoàn", "đã hoàn X, còn Y đang chờ hoàn", "đã
+   hoàn một phần X trên Z" (trả hàng một phần) và chỉ nói "đã hoàn toàn bộ" khi không còn khoản nào chờ và
+   tổng đã hoàn bằng số tiền đã thanh toán.
 4. **Sản phẩm** → câu hỏi tiếp về sản phẩm vừa hiện ("sản phẩm 1 còn size L không", "cái thứ hai giá
    bao nhiêu"), hoặc tìm mới trực tiếp từ `GET /api/products` ("tìm áo polo dưới 300k", "từ 100k đến 1
    triệu", "rẻ nhất", "bán chạy"). Giá và tồn kho luôn mới. product-service lỗi → chuyển sang RAG.

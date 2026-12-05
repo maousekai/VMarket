@@ -126,15 +126,46 @@ def delivery_line(view):
     return ", ".join(parts) + "."
 
 
+def amount_of(value):
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else None
+
+
+def refund_state(payment, refunds):
+    """Tinh trang hoan tien theo SO TIEN thuc te cua tung khoan (tra hang mot phan, huy don...).
+
+    Mot khoan da xong khong co nghia la da hoan du: chi noi "hoan toan bo" khi khong con khoan nao cho
+    va tong da hoan bang so tien da thanh toan.
+    """
+    pending = [r for r in refunds if r.get("status") == "PENDING"]
+    completed = [r for r in refunds if r.get("status") == "COMPLETED"]
+    done = sum(amount_of(r.get("amount")) or 0 for r in completed)
+    waiting = sum(amount_of(r.get("amount")) or 0 for r in pending)
+    paid = amount_of(payment.get("amount"))
+    if pending:
+        if completed:
+            already = f"đã hoàn {money(done)}" if done else "đã hoàn một phần"
+            return already + (f", còn {money(waiting)} đang chờ hoàn" if waiting else ", phần còn lại đang chờ hoàn")
+        return f"đang hoàn {money(waiting)}" if waiting else "đang hoàn tiền"
+    if not completed:
+        return None
+    if not done:
+        return "đã hoàn một khoản (chưa rõ số tiền)"
+    if paid is not None and done >= paid:
+        return f"đã hoàn toàn bộ {money(done)}"
+    if paid is not None:
+        return f"đã hoàn một phần {money(done)} trên {money(paid)}"
+    return f"đã hoàn {money(done)}"
+
+
 def payment_line(order, payment, refunds):
     if not payment:
         return "Thanh toán: trả tiền mặt khi nhận hàng (COD)." if order.get("paymentMethod") == "COD" else None
     method = "VNPay" if payment.get("method") == "VNPAY" else "COD"
     status = PAYMENT_LABELS.get(payment.get("status"), payment.get("status") or "")
     line = f"Thanh toán {method}: {status}"
-    if refunds:
-        done = any(r.get("status") == "COMPLETED" for r in refunds)
-        line += ", đã hoàn tiền" if done else ", đang hoàn tiền"
+    refund = refund_state(payment, [r for r in refunds or [] if isinstance(r, dict)])
+    if refund:
+        line += ", " + refund
     return line + "."
 
 
@@ -222,8 +253,8 @@ class OrderClient:
                 lines.append(line)
         payment = await self.optional(f"{self.payment_url}/orders/{order_id}", identity)
         refunds = None
-        if isinstance(payment, dict) and payment.get("id") is not None and order["status"] in {
-                "CANCELLED", "RETURNED_TO_SELLER", "DELIVERY_FAILED"}:
+        # Moi don da thanh toan deu co the co khoan hoan (ke ca tra hang mot phan sau khi giao xong).
+        if isinstance(payment, dict) and payment.get("id") is not None:
             refunds = await self.optional(f"{self.payment_url}/{payment['id']}/refunds", identity)
         line = payment_line(order, payment if isinstance(payment, dict) else None,
                             refunds if isinstance(refunds, list) else None)
