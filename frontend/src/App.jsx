@@ -9,6 +9,7 @@ import OrdersPage from './pages/OrdersPage'
 import OrderDetailPage from './pages/OrderDetailPage'
 import PaymentPage from './pages/PaymentPage'
 import PaymentHistoryPage from './pages/PaymentHistoryPage'
+import SupportTicketsPage from './pages/SupportTicketsPage'
 import PaymentDetailPage from './pages/PaymentDetailPage'
 import NotificationsPage from './pages/NotificationsPage'
 import NotificationSettingsPage from './pages/NotificationSettingsPage'
@@ -128,6 +129,8 @@ export default function App() {
               <Route path="/payment/vnpay-return" element={<VnpayReturnPage />} />
               <Route path="/payment/:orderId" element={<PaymentPage />} />
               <Route path="/profile/payments" element={<PaymentHistoryPage />} />
+              <Route path="/support-tickets" element={<SupportTicketsPage />} />
+              <Route path="/support-tickets/:ticketId" element={<SupportTicketsPage />} />
               <Route path="/profile/payments/:paymentId" element={<PaymentDetailPage />} />
               <Route path="/profile/notifications" element={<NotificationsPage />} />
               <Route

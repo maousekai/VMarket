@@ -41,6 +41,20 @@ class Settings:
     order_url: str = env_field("ORDER_SERVICE_URL", "http://localhost:8086")
     order_timeout: float = env_field("ORDER_TIMEOUT_SECONDS", 3.0, float)
     product_url: str = env_field("PRODUCT_SERVICE_URL", "http://localhost:8084")
+    # Tra cuu giao hang / thanh toan cua chinh nguoi hoi (chuyen tiep token nhu order-service).
+    delivery_url: str = env_field("DELIVERY_SERVICE_URL", "http://localhost:8088")
+    payment_url: str = env_field("PAYMENT_SERVICE_URL", "http://localhost:8087")
+    # Phat su kien phieu ho tro cho notification-service (tat thi chi luu phieu, khong bao).
+    events_enabled: bool = env_field("CHAT_EVENTS_ENABLED", False, boolean)
+    rabbit_host: str = env_field("RABBITMQ_HOST", "localhost")
+    rabbit_port: int = env_field("RABBITMQ_PORT", 5672, int)
+    # Khong co mac dinh: bat CHAT_EVENTS_ENABLED ma thieu thong tin dang nhap thi dung khoi dong.
+    rabbit_user: str = env_field("RABBITMQ_USERNAME", "")
+    rabbit_password: str = env_field("RABBITMQ_PASSWORD", "")
+    exchange: str = env_field("EVENT_EXCHANGE", "vmarket.events")
+    # Thong bao phieu gui loi: thu lai sau 30s, 60s, 120s... (toi da 1 gio); vong nen quet moi chu ky nay.
+    event_retry_seconds: int = env_field("CHAT_EVENT_RETRY_SECONDS", 30, int)
+    unanswered_days: int = env_field("CHAT_UNANSWERED_RETENTION_DAYS", 90, int)
     internal_key: str = env_field("INTERNAL_API_KEY", "")
     llm_enabled: bool = env_field("LLM_ENABLED", True, boolean)
     llm_provider: str = env_field("LLM_PROVIDER", "openai_compatible")
@@ -74,7 +88,7 @@ class Settings:
         return cls(**options)
 
     def __post_init__(self):
-        for value in (self.order_url, self.product_url):
+        for value in (self.order_url, self.product_url, self.delivery_url, self.payment_url):
             endpoint(value)
         if self.llm_provider not in {"openai_compatible", "ollama"}:
             raise ValueError("Unsupported LLM_PROVIDER")
@@ -89,6 +103,12 @@ class Settings:
         # HS256 needs a 256-bit key; the Java services reject shorter secrets at startup too.
         if len(self.jwt_secret.encode()) < 32:
             raise ValueError("AUTH_JWT_SECRET must be at least 32 bytes")
+        if self.events_enabled and not (self.rabbit_host and self.rabbit_user and self.rabbit_password):
+            raise ValueError("CHAT_EVENTS_ENABLED needs RABBITMQ_HOST, RABBITMQ_USERNAME and RABBITMQ_PASSWORD")
+        if not 1 <= self.unanswered_days <= 3650:
+            raise ValueError("CHAT_UNANSWERED_RETENTION_DAYS must be between 1 and 3650")
+        if not 5 <= self.event_retry_seconds <= 3600:
+            raise ValueError("CHAT_EVENT_RETRY_SECONDS must be between 5 and 3600")
         for value in (self.mongo_timeout, self.order_timeout, self.llm_timeout, self.embedding_timeout,
                       self.refresh_seconds):
             if not math.isfinite(value) or value <= 0:

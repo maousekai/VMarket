@@ -194,6 +194,22 @@ class EventConsumersTest {
 	}
 
 	@Test
+	void supportTicketReplyNotifiesTheBuyerWhoOpenedIt() {
+		new SupportTicketRepliedConsumer(dispatcher, templates).handle(
+				new com.vmarket.events.SupportTicketReplied("ABC123DEF456", "buyer-1", "c1", "ANSWERED",
+						"Shop sẽ gửi bù hàng trong hôm nay."),
+				envelope);
+		verify(dispatcher).deliver(eq("buyer-1"),
+				argThat(m -> m.type() == NotificationType.SUPPORT_TICKET_REPLIED
+						&& m.body().contains("#ABC123DEF456") && m.body().contains("gửi bù hàng")
+						&& m.link().equals("/support-tickets/ABC123DEF456")),
+				eq(envelope));
+		new SupportTicketRepliedConsumer(dispatcher, templates).handle(
+				new com.vmarket.events.SupportTicketReplied("X", " ", null, "CLOSED", null), envelope);
+		verify(dispatcher, never()).deliver(eq(" "), any(), any());
+	}
+
+	@Test
 	void failedAutoAssignmentNotifiesEveryAdmin() {
 		when(clients.admins()).thenReturn(List.of("admin-1", "admin-2"));
 		new DeliveryAssignmentFailedConsumer(dispatcher, templates, clients)

@@ -50,14 +50,62 @@ Docker (context là chính thư mục service): `docker build -t vmarket-chatbot
    này là một upsert nguyên tử kèm unique index một phiếu `OPEN` cho mỗi hội thoại, nên request đồng thời
    (bấm đúp, nhiều tab) cũng chỉ ra một phiếu. Phiếu `OPEN` trùng có từ trước khi có index được đánh dấu
    `DUPLICATE` lúc khởi động.
-2. **Hỏi trạng thái đơn hàng** (FR-BOT-02) → gọi order-service; khách được yêu cầu đăng nhập.
-3. **Chào hỏi / cảm ơn** → câu chào cố định.
-4. **Còn lại là RAG** (FR-BOT-01): tìm các đoạn tri thức gần nhất theo cosine.
-   - Không đoạn nào đạt `RETRIEVAL_MIN_SCORE` → **từ chối lịch sự**, không gọi LLM.
+2. **Hủy đơn** ("hủy đơn #XXXXXXXX") → kiểm tra đơn rồi trả nút `cancel_order` (`confirm: true`). Trợ lý
+   **không tự hủy**: client hỏi lại người dùng rồi gọi `PUT /api/orders/{id}/cancel` bằng token của họ. Đơn
+   đã qua "Chờ xác nhận" được giải thích lý do; không kèm mã thì liệt kê các đơn còn hủy được.
+   "Làm sao để hủy đơn" vẫn là câu hỏi chính sách (RAG).
+3. **Hỏi đơn hàng** (FR-BOT-02) → gọi order-service; khách được yêu cầu đăng nhập. Nhận mã đầy đủ,
+   mã ngắn `#XXXXXXXX` như app hiển thị, hoặc đơn vừa nhắc trong hội thoại ("đơn thứ 2", "đơn kia").
+   Một đơn cụ thể có thêm: tên sản phẩm (product-service), bước giao hàng, shipper, lý do giao thất bại
+   và giờ giao lại (delivery-service), trạng thái thanh toán và hoàn tiền (payment-service). Các service
+   này được gọi bằng **token của người hỏi**; lỗi ở phần bổ sung chỉ làm câu trả lời ngắn lại.
+   Hoàn tiền được tính theo số tiền của từng khoản: "đang hoàn", "đã hoàn X, còn Y đang chờ hoàn", "đã
+   hoàn một phần X trên Z" (trả hàng một phần) và chỉ nói "đã hoàn toàn bộ" khi không còn khoản nào chờ và
+   tổng đã hoàn bằng số tiền đã thanh toán.
+4. **Sản phẩm** → câu hỏi tiếp về sản phẩm vừa hiện ("sản phẩm 1 còn size L không", "cái thứ hai giá
+   bao nhiêu"), hoặc tìm mới trực tiếp từ `GET /api/products` ("tìm áo polo dưới 300k", "từ 100k đến 1
+   triệu", "rẻ nhất", "bán chạy"). Giá và tồn kho luôn mới. product-service lỗi → chuyển sang RAG.
+5. **Chào hỏi / cảm ơn** → câu chào cố định.
+6. **Còn lại là RAG** (FR-BOT-01): tìm các đoạn tri thức gần nhất theo cosine.
+   - Không đoạn nào đạt `RETRIEVAL_MIN_SCORE` → **từ chối lịch sự**, không gọi LLM; câu hỏi được đếm
+     (không kèm người hỏi) để admin bổ sung tri thức.
    - Có LLM → LLM chỉ được trả lời dựa trên các đoạn đó; nếu nó thấy ngữ cảnh không đủ thì trả `NO_ANSWER` và người dùng nhận câu từ chối.
    - Không cấu hình LLM → chế độ **trích dẫn**: trả nguyên văn đoạn khớp nhất.
 
 Mọi câu trả lời RAG kèm `sources` (đoạn tri thức đã dùng). LLM lỗi hoặc quá hạn → `503 CHAT_UNAVAILABLE` ("thử lại sau").
+
+Mỗi câu trả lời còn có:
+
+- `actions`: nút cho client (xem đơn, theo dõi giao hàng, thanh toán, hủy đơn, xem / thêm sản phẩm vào
+  giỏ, phiếu hỗ trợ, đăng nhập).
+- `products`: thẻ sản phẩm.
+- `suggestions`: câu hỏi gợi ý tiếp theo.
+
+Cả ba được lưu cùng lịch sử. Đơn và sản phẩm vừa hiện được lưu vào `context` của hội thoại (chỉ người đã
+đăng nhập) để hiểu câu hỏi tiếp theo; dữ liệu này không bao giờ gửi cho nhà cung cấp LLM.
+
+## Phiếu hỗ trợ và đánh giá
+
+- Phiếu đi `OPEN` → `ANSWERED` (admin trả lời: `POST /tickets/{id}/replies`, `close: true` để đóng luôn)
+  → `CLOSED`. Người mua đóng phiếu của mình bằng `POST /tickets/{id}/close`. Nếu sau khi admin trả lời người
+  mua vẫn yêu cầu hỗ trợ trong cùng hội thoại, tin nhắn của họ được thêm vào phiếu (`by: BUYER`) và phiếu
+  quay lại `OPEN`, không tạo phiếu mới. Phiếu đã đóng là cuối cùng; hỏi lại sẽ mở phiếu mới.
+- Mỗi trả lời, và việc admin đóng phiếu, phát `SupportTicketReplied` lên Event Bus (`CHAT_EVENTS_ENABLED=true`,
+  bắt buộc `RABBITMQ_USERNAME` / `RABBITMQ_PASSWORD`). notification-service báo người mua (in-app, push, email)
+  theo nhóm "Hỗ trợ khách hàng". Người mua tự đóng phiếu thì không báo.
+- Outbox nằm ngay trong phiếu: cùng lệnh cập nhật ghi trả lời/đóng phiếu thêm một mục `notifications`,
+  nên không có lúc phiếu đã đổi mà thông báo chưa được ghi nhận. Service gửi ngay với publisher confirm
+  và chỉ xóa mục khi RabbitMQ xác nhận. Gửi lỗi thì giữ lại và một vòng nền thử lại sau 30 s, 60 s,
+  120 s... (tối đa 1 giờ; chu kỳ `CHAT_EVENT_RETRY_SECONDS`). `eventId` giữ nguyên qua mọi lần thử, và
+  notification-service khử trùng theo `eventId`, nên gửi lại không tạo thông báo thứ hai.
+- Response trả lời/đóng phiếu của admin có `notification`: `SENT` (broker đã xác nhận), `QUEUED` (đã lưu,
+  sẽ gửi lại), `DISABLED` (`CHAT_EVENTS_ENABLED=false`, người mua chỉ thấy trong mục Phiếu hỗ trợ), `NONE`
+  (admin đóng phiếu của chính mình). Trang admin hiện đúng trạng thái này, không mặc định là đã báo.
+- 👍/👎: `POST /messages/{id}/feedback` (chỉ chủ hội thoại). Admin xem `GET /admin/insights`: tổng đánh
+  giá, câu hỏi bị từ chối nhiều nhất, câu trả lời bị chấm 👎 kèm góp ý. Trang web admin "Hỗ trợ & Trợ lý AI".
+  Lượt tra cứu đơn, hủy đơn và chuyển hỗ trợ bị chấm 👎 chỉ được đếm (`feedback.downPersonal`), không
+  hiện nội dung, vì câu trả lời chứa dữ liệu đơn của một người (mã đơn, shipper, số tiền). Câu hỏi, câu
+  trả lời và góp ý còn lại được che lúc đọc, nên dữ liệu lưu trước khi có bước che cũng không lộ.
 
 ## Danh tính và dữ liệu riêng tư
 
@@ -115,9 +163,13 @@ Bất kỳ endpoint OpenAI-compatible `/chat/completions`. Đặt `LLM_BASE_URL`
 
 ## Giới hạn hiện tại
 
-- Catalog không đồng bộ theo sự kiện: giá/tồn kho trong câu trả lời là của lần chạy `ingest --catalog` gần nhất.
+- Tìm sản phẩm trong chat luôn đọc trực tiếp product-service. Riêng các đoạn catalog trong kho RAG
+  (`ingest --catalog`) vẫn là bản của lần nạp gần nhất.
 - Tìm vector là quét toàn bộ trong bộ nhớ — phù hợp FAQ + vài nghìn sản phẩm; lớn hơn cần chỉ mục ANN.
-- Nhận diện ý định bằng luật từ khóa tiếng Việt; câu hỏi đơn hàng diễn đạt lạ có thể rơi vào RAG.
-- Trạng thái đơn hiển thị theo enum hiện có của order-service (`PENDING`…`CANCELLED`).
-- Phiếu hỗ trợ mới chỉ được tạo và liệt kê (`OPEN`); chưa có luồng xử lý/đóng phiếu và chưa gửi thông báo.
-- Chưa có giao diện chat ở frontend; giới hạn tần suất dùng rate limit theo IP của gateway.
+- Nhận diện ý định (đơn, hủy đơn, tìm sản phẩm, câu hỏi tiếp) bằng luật từ khóa tiếng Việt; câu diễn đạt
+  lạ có thể rơi vào RAG. Ngữ cảnh hội thoại chỉ có với người đã đăng nhập (khách không có hội thoại).
+- Khoảng giá không ghi đơn vị được hiểu là nghìn đồng ("dưới 300" = 300.000 ₫).
+- Câu hỏi bị từ chối và góp ý 👎 được lưu không kèm người hỏi, sau khi che số điện thoại, email, mã đơn,
+  dãy số dài và số nhà (`privacy.py`). Che theo mẫu nên không bắt được mọi dữ liệu cá nhân (ví dụ tên
+  người). Câu hỏi bị từ chối tự xóa sau `CHAT_UNANSWERED_RETENTION_DAYS` ngày (mặc định 90, TTL index).
+- Giới hạn tần suất dùng rate limit theo IP của gateway.

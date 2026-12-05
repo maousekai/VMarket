@@ -10,6 +10,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from pymongo import DESCENDING
 
+from events import notification
 from knowledge import HashingEmbedder, KnowledgeIndex
 from main import create_app
 from manage import faq_chunks, ingest_faq
@@ -106,6 +107,53 @@ class MongoChecks(unittest.TestCase):
         self.assertEqual([m["content"] for m in seen[::2]], [f"hỏi {number}" for number in range(101)])
         self.assertEqual(len({m["id"] for m in seen}), 202)
 
+    def test_context_ratings_insights_and_ticket_lifecycle(self):
+        self.store.ensure_indexes()
+        answer = {"reply": "đơn của bạn", "intent": "order_lookup", "sources": [],
+                  "actions": [{"type": "open_order", "label": "Xem đơn", "orderId": "o1"}],
+                  "suggestions": ["Hủy đơn"], "context": {"orderIds": ["o1", "o2"]}}
+        conversation, reply_id = self.store.append_exchange("alice", "d" * 32, "đơn của tôi", answer, True)
+        self.assertEqual(self.store.context("alice", conversation), {"orderIds": ["o1", "o2"]})
+        self.assertEqual(self.store.context("bob", conversation), {})
+        saved = self.store.message_page("alice", conversation, 10)[0][-1]
+        self.assertEqual(saved["actions"][0]["orderId"], "o1")
+
+        self.assertFalse(self.store.rate("bob", reply_id, "down"))
+        self.assertTrue(self.store.rate("alice", reply_id, "down", "chưa đúng"))
+        self.store.record_unanswered("Có bán  xe máy không? gọi 0905123456")
+        self.store.record_unanswered("có bán xe máy không? gọi 0911222333")
+        ttl = self.store.unanswered.index_information()["unanswered_ttl"]
+        self.assertEqual(ttl["expireAfterSeconds"], 90 * 86400)
+        top, disliked, counts = self.store.insights()
+        self.assertEqual((top[0]["count"], counts), (2, {"up": 0, "down": 1, "downPersonal": 1}))
+        self.assertEqual(top[0]["question"], "Có bán  xe máy không? gọi [số điện thoại]")
+        # Tra cuu don bi cham 👎 chi duoc dem, khong dua noi dung vao thong ke.
+        self.assertEqual(disliked, [])
+        general = {"reply": "Đổi trả trong 7 ngày, gọi 0905123456", "intent": "answer", "sources": []}
+        _, general_id = self.store.append_exchange("alice", conversation, "đổi trả a.b@gmail.com", general, False)
+        self.store.messages.update_one({"_id": general_id}, {"$set": {"feedback": {
+            "rating": "down", "at": datetime(2026, 10, 2), "comment": "stk 1234567890123"}}})
+        _, disliked, counts = self.store.insights()
+        self.assertEqual(counts, {"up": 0, "down": 2, "downPersonal": 1})
+        self.assertEqual([(d["question"], d["content"], d["feedback"]["comment"]) for d in disliked],
+                         [("đổi trả [email]", "Đổi trả trong 7 ngày, gọi [số điện thoại]", "stk [số]")])
+
+        ticket, _ = self.store.open_ticket("alice", conversation, "cần hỗ trợ")
+        self.assertIsNone(self.store.ticket(ticket["_id"], "bob"))
+        answered = self.store.reply_ticket(ticket["_id"], "admin", "Đã xử lý", False)
+        self.assertEqual((answered["status"], len(answered["replies"])), ("ANSWERED", 1))
+        self.assertEqual([t["_id"] for t in self.store.list_tickets(status="ANSWERED")], [ticket["_id"]])
+        again, created = self.store.open_ticket("alice", conversation, "vẫn chưa được")
+        self.assertEqual((again["_id"], again["status"], created, again["reopened"]), (ticket["_id"], "OPEN", False, True))
+        self.assertEqual(self.store.open_ticket("alice", conversation, "lần nữa")[0]["_id"], ticket["_id"])
+        self.store.reply_ticket(ticket["_id"], "admin", "Đã gửi bù", False)
+        self.assertIsNone(self.store.close_ticket(ticket["_id"], "bob"))
+        self.assertEqual(self.store.close_ticket(ticket["_id"], "alice")["status"], "CLOSED")
+        self.assertIsNone(self.store.reply_ticket(ticket["_id"], "admin", "thêm", False))
+        reopened, created = self.store.open_ticket("alice", conversation, "lại cần hỗ trợ")
+        self.assertTrue(created)
+        self.assertNotEqual(reopened["_id"], ticket["_id"])
+
     def test_tickets_of_a_conversation(self):
         self.store.ensure_indexes()
         ticket, created = self.store.open_ticket("alice", "e" * 32, "gặp nhân viên")
@@ -119,6 +167,24 @@ class MongoChecks(unittest.TestCase):
         reopened, created = self.store.open_ticket("alice", "e" * 32, "lại")
         self.assertTrue(created)
         self.assertNotEqual(reopened["_id"], ticket["_id"])
+
+    def test_ticket_notifications_are_written_with_the_reply_and_removed_once_sent(self):
+        self.store.ensure_indexes()
+        ticket, _ = self.store.open_ticket("alice", "e" * 32, "gặp nhân viên")
+        entry = notification("ANSWERED", "Đã báo shop.")
+        updated = self.store.reply_ticket(ticket["_id"], "admin", "Đã báo shop.", False, entry)
+        self.assertEqual([e["eventId"] for e in updated["notifications"]], [entry["eventId"]])
+        later = datetime(2030, 1, 1)
+        self.store.notification_failed(ticket["_id"], entry["eventId"], later)
+        self.assertEqual(self.store.due_notifications(datetime(2029, 1, 1)), [])
+        due = self.store.due_notifications(later)
+        self.assertEqual((len(due), due[0]["notifications"][0]["attempts"]), (1, 1))
+        self.assertEqual(due[0]["userId"], "alice")
+        closing = notification("CLOSED", None)
+        self.store.close_ticket(ticket["_id"], None, closing)
+        self.store.notification_sent(ticket["_id"], entry["eventId"])
+        self.assertEqual([e["eventId"] for e in self.store.tickets.find_one({"_id": ticket["_id"]})["notifications"]],
+                         [closing["eventId"]])
 
     def test_concurrent_hand_offs_share_one_ticket(self):
         self.store.ensure_indexes()
@@ -159,6 +225,7 @@ class MongoChecks(unittest.TestCase):
             "own tickets": self.store.tickets.find({"userId": "alice"}).sort("createdAt", DESCENDING),
             "all tickets": self.store.tickets.find({}).sort("createdAt", DESCENDING),
             "open ticket": self.store.tickets.find({**owned, "status": "OPEN"}),
+            "due notifications": self.store.tickets.find({"notifications.nextAt": {"$lte": datetime(2026, 10, 1)}}),
         }
         for name, cursor in queries.items():
             with self.subTest(query=name):

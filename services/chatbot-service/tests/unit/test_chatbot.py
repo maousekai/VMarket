@@ -1,3 +1,4 @@
+from copy import deepcopy
 import json
 import tempfile
 import time
@@ -10,11 +11,13 @@ import jwt
 from fastapi.testclient import TestClient
 
 from auth import identify
+from events import NullPublisher
 from knowledge import HashingEmbedder, KnowledgeIndex, RemoteEmbedder, normalize, product_chunk, split_markdown
 from llm import NO_ANSWER, Answerer
 from main import create_app
 from manage import faq_chunks, ingest_catalog, ingest_faq
 from orders import OrderClient, describe, order_intent
+from privacy import PERSONAL_INTENTS, minimized, redact
 from schemas import ChatError, now
 from settings import Settings
 
@@ -48,6 +51,7 @@ class MemoryStore:
 
     def __init__(self):
         self.knowledge, self.conversations, self.messages, self.tickets = {}, {}, [], []
+        self.unanswered = {}
         self.fail, self.indexed = False, 0
 
     def check(self):
@@ -109,14 +113,26 @@ class MemoryStore:
         self.messages.append({**base, "_id": f"m{len(self.messages)}", "position": 0, "role": "user", "content": question})
         self.messages.append({**base, "_id": f"m{len(self.messages)}", "position": 1, "role": "assistant",
                               "content": answer["reply"],
-                              "intent": answer["intent"], "sources": answer["sources"]})
+                              "intent": answer["intent"], "sources": answer["sources"],
+                              **{k: answer[k] for k in ("actions", "products", "suggestions") if answer.get(k)}})
+        self.conversations[conversation_id].setdefault("context", {}).update(answer.get("context") or {})
         return conversation_id, self.messages[-1]["_id"]
 
+    def context(self, user_id, conversation_id):
+        found = self.conversation(user_id, conversation_id)
+        return dict((found or {}).get("context") or {})
+
     def open_ticket(self, user_id, conversation_id, question):
-        found = next((t for t in self.tickets if t["conversationId"] == conversation_id and t["userId"] == user_id
-                      and t["status"] == "OPEN"), None)
+        mine = [t for t in self.tickets if t["conversationId"] == conversation_id and t["userId"] == user_id]
+        found = next((t for t in mine if t["status"] == "OPEN"), None)
         if found:
             return found, False
+        answered = next((t for t in reversed(mine) if t["status"] == "ANSWERED"), None)
+        if answered:
+            moment = now()
+            answered.setdefault("replies", []).append({"by": "BUYER", "message": question, "at": moment})
+            answered.update(status="OPEN", updatedAt=moment)
+            return {**answered, "reopened": True}, False
         ticket = {"_id": f"T{len(self.tickets) + 1}", "userId": user_id, "conversationId": conversation_id,
                   "question": question, "status": "OPEN", "createdAt": now()}
         self.tickets.append(ticket)
@@ -125,8 +141,69 @@ class MemoryStore:
     def ticket_owner(self, conversation_id):
         return next((t["userId"] for t in self.tickets if t["conversationId"] == conversation_id), None)
 
-    def list_tickets(self, user_id=None, limit=100):
-        return [t for t in self.tickets if user_id is None or t["userId"] == user_id]
+    def list_tickets(self, user_id=None, limit=100, status=None):
+        return [t for t in self.tickets if (user_id is None or t["userId"] == user_id)
+                and (status is None or t["status"] == status)]
+
+    def rate(self, user_id, message_id, rating, comment=None):
+        found = next((m for m in self.messages if m["_id"] == message_id and m["userId"] == user_id
+                      and m["role"] == "assistant"), None)
+        if found:
+            found["feedback"] = {"rating": rating, "at": now(), **({"comment": redact(comment)} if comment else {})}
+        return found is not None
+
+    def record_unanswered(self, question):
+        self.check()
+        question = redact(question)
+        key = " ".join(question.lower().split())
+        entry = self.unanswered.setdefault(key, {"question": question, "count": 0})
+        entry.update(count=entry["count"] + 1, lastAskedAt=now())
+
+    def insights(self, limit=20):
+        top = sorted(self.unanswered.values(), key=lambda q: -q["count"])[:limit]
+        disliked = [m for m in self.messages if (m.get("feedback") or {}).get("rating") == "down"]
+        down = [m for m in disliked if m.get("intent") not in PERSONAL_INTENTS][-limit:][::-1]
+        asked = {m["turnId"]: m["content"] for m in self.messages if m["role"] == "user"}
+        counts = {r: sum(1 for m in self.messages if (m.get("feedback") or {}).get("rating") == r) for r in ("up", "down")}
+        counts["downPersonal"] = sum(1 for m in disliked if m.get("intent") in PERSONAL_INTENTS)
+        return ([{**q, "question": redact(q["question"])} for q in top],
+                [minimized(m, asked.get(m["turnId"])) for m in down], counts)
+
+    def ticket(self, ticket_id, user_id=None):
+        return next((t for t in self.tickets if t["_id"] == ticket_id and user_id in (None, t["userId"])), None)
+
+    def reply_ticket(self, ticket_id, admin_id, message, close, notify=None):
+        found = self.ticket(ticket_id)
+        if not found or found["status"] not in ("OPEN", "ANSWERED"):
+            return None
+        moment = now()
+        found.setdefault("replies", []).append({"by": "ADMIN", "adminId": admin_id, "message": message, "at": moment})
+        found.update(status="CLOSED" if close else "ANSWERED", updatedAt=moment, **({"closedAt": moment} if close else {}))
+        if notify:
+            found.setdefault("notifications", []).append(dict(notify))
+        return deepcopy(found)
+
+    def close_ticket(self, ticket_id, user_id=None, notify=None):
+        found = self.ticket(ticket_id, user_id)
+        if not found or found["status"] not in ("OPEN", "ANSWERED"):
+            return None
+        found.update(status="CLOSED", closedAt=now(), updatedAt=now())
+        if notify:
+            found.setdefault("notifications", []).append(dict(notify))
+        return deepcopy(found)
+
+    def due_notifications(self, moment, limit=50):
+        self.check()
+        return [deepcopy(t) for t in self.tickets if any(e["nextAt"] <= moment for e in t.get("notifications", []))][:limit]
+
+    def notification_sent(self, ticket_id, event_id):
+        found = self.ticket(ticket_id)
+        found["notifications"] = [e for e in found.get("notifications", []) if e["eventId"] != event_id]
+
+    def notification_failed(self, ticket_id, event_id, next_at):
+        for entry in self.ticket(ticket_id).get("notifications", []):
+            if entry["eventId"] == event_id:
+                entry.update(attempts=entry["attempts"] + 1, nextAt=next_at)
 
 
 def order(order_id=ORDER, status="SHIPPED"):
@@ -180,11 +257,15 @@ class Harness:
         self.settings = replace(Settings(jwt_secret=SECRET), **changes)
         self.store, self.embedder = MemoryStore(), HashingEmbedder()
         ingest_faq(self.store, self.embedder)
-        self.orders, self.provider = OrderService(), Provider()
+        self.orders, self.provider, self.events = OrderService(), Provider(), NullPublisher()
         self.app = create_app(self.settings, self.store, self.embedder,
                               Answerer(self.settings, httpx.MockTransport(self.provider)),
-                              OrderClient(self.settings, httpx.MockTransport(self.orders)))
+                              OrderClient(self.settings, httpx.MockTransport(self.handler())), self.events)
         self.client = TestClient(self.app)
+
+    def handler(self):
+        """Backend stand-in behind the chatbot's HTTP client; feature tests add more services."""
+        return self.orders
 
     def ask(self, message, headers=None, **body):
         return self.client.post(BASE + "/messages", json={"message": message, **body}, headers=headers)
@@ -217,9 +298,14 @@ class KnowledgeChecks(unittest.TestCase):
             self.assertEqual(loaded.mongo_uri, "mongodb://localhost:27018/?directConnection=true")
             for bad in ({"AUTH_JWT_SECRET": "short"}, {"RETRIEVAL_MIN_SCORE": "2"}, {"LLM_PROVIDER": "x"},
                         {"APP_ENV": "prod"}, {"LLM_BASE_URL": "http://plain.test/v1"},
-                        {"EMBEDDING_PROVIDER": "openai_compatible"}, {"LLM_ENABLED": "yes"}):
+                        {"EMBEDDING_PROVIDER": "openai_compatible"}, {"LLM_ENABLED": "yes"},
+                        {"CHAT_EVENTS_ENABLED": "true"}, {"CHAT_EVENTS_ENABLED": "true", "RABBITMQ_USERNAME": "u"},
+                        {"CHAT_UNANSWERED_RETENTION_DAYS": "0"}):
                 with self.subTest(bad=bad), self.assertRaises(ValueError):
                     Settings.load(path, bad)
+            events = Settings.load(path, {"CHAT_EVENTS_ENABLED": "true", "RABBITMQ_USERNAME": "vmarket",
+                                          "RABBITMQ_PASSWORD": "secret"})
+            self.assertEqual((events.events_enabled, events.unanswered_days), (True, 90))
         self.assertFalse(Settings().llm_configured)
         self.assertFalse(Settings(llm_url="https://p.test/v1", llm_model="m", llm_key="k").llm_configured)
         self.assertTrue(Settings(**LLM).llm_configured)
@@ -445,7 +531,7 @@ class ChatApi(unittest.TestCase):
         h.orders.orders[ALICE] = [order(f"01JC4X9Q2W5R8T6V8N0P4S6A{n:02d}") for n in range(7)]
         reply = h.ask("đơn hàng của tôi tới đâu", bearer()).json()["reply"]
         self.assertIn("Bạn có 7 đơn hàng", reply)
-        self.assertEqual(reply.count("- Đơn"), 5)
+        self.assertEqual(sum(1 for line in reply.splitlines() if line[:1].isdigit() and ". Đơn" in line), 5)
 
     def test_invalid_token_is_rejected_instead_of_downgraded_to_guest(self):
         h = Harness()

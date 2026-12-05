@@ -310,3 +310,161 @@ body:has(.modal-backdrop) .chat-panel {
     height: calc(100vh - 32px);
   }
 }
+
+/* Tinh nang bo sung: the san pham, nut hanh dong, danh gia, goi y hoi tiep. */
+.chat-products {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.chat-product {
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+.chat-product__link {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: inherit;
+  text-decoration: none;
+}
+.chat-product__link img,
+.chat-product__placeholder {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-md);
+  background: var(--color-background);
+  object-fit: cover;
+}
+.chat-product__link span {
+  display: grid;
+  min-width: 0;
+}
+.chat-product__link strong {
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-product__link small,
+.chat-product__error {
+  color: var(--color-subtle);
+  font-size: 12px;
+}
+.chat-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.chat-chip {
+  padding: 4px 10px;
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  color: var(--color-primary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.chat-chip:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.chat-chip--danger {
+  border-color: #d92d20;
+  color: #d92d20;
+}
+.chat-confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+}
+.chat-feedback {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  margin-top: 6px;
+}
+.chat-feedback button {
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: none;
+  font-size: 14px;
+  cursor: pointer;
+  opacity: 0.6;
+}
+.chat-feedback button[aria-pressed='true'] {
+  border-color: var(--color-primary);
+  opacity: 1;
+}
+.chat-ticket-reply {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  border-left: 3px solid var(--color-primary);
+  background: var(--color-primary-soft);
+  font-size: 13px;
+}
+.support-ticket {
+  display: grid;
+  gap: 8px;
+}
+.support-ticket h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.support-ticket__replies {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.support-ticket__replies p {
+  margin: 4px 0 0;
+}
+.support-status {
+  padding: 2px 10px;
+  border-radius: var(--radius-full);
+  background: var(--color-background);
+  color: var(--color-subtle);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.support-status--OPEN {
+  background: #fff4e5;
+  color: #b54708;
+}
+.support-status--ANSWERED {
+  background: var(--color-primary-soft);
+  color: var(--color-primary-dark);
+}
+.admin-support__chat {
+  display: grid;
+  gap: 6px;
+  max-height: 260px;
+  margin-bottom: 12px;
+  padding: 8px;
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-background);
+}
+.admin-support__insights {
+  display: grid;
+  gap: 12px;
+}
+.admin-support__insights h2 {
+  margin: 0 0 6px;
+  font-size: 16px;
+}

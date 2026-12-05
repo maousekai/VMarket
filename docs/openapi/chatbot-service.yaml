@@ -84,11 +84,144 @@ paths:
         '401': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
+  /api/ai/chat/messages/{messageId}/feedback:
+    post:
+      operationId: rateAnswer
+      description: Rate an assistant answer of the caller's own conversation; rating again replaces it.
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: messageId, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [rating]
+              properties:
+                rating: {type: string, enum: [up, down]}
+                comment: {type: string, maxLength: 500}
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: {messageId: {type: string}, rating: {type: string, enum: [up, down]}}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/ai/chat/admin/insights:
+    get:
+      operationId: insights
+      description: >-
+        ADMIN only. Rating totals, the questions the assistant refused most often (stored without who
+        asked, personal data masked, kept CHAT_UNANSWERED_RETENTION_DAYS) and the latest answers rated
+        down, to grow the knowledge base. Down-rated order lookup, cancellation and hand-off turns carry
+        one person's order data, so they are only counted (downPersonal), never listed. Every question,
+        answer and comment returned is masked when read, including data stored before masking existed.
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        '200':
+          description: Insights
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  feedback:
+                    type: object
+                    properties:
+                      up: {type: integer}
+                      down: {type: integer}
+                      downPersonal: {type: integer, description: Down-rated order/cancel/hand-off turns, not listed}
+                  unanswered:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        question: {type: string}
+                        count: {type: integer}
+                        lastAskedAt: {type: string, format: date-time}
+                  disliked:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        messageId: {type: string}
+                        question: {type: [string, 'null']}
+                        answer: {type: string}
+                        intent: {type: [string, 'null']}
+                        comment: {type: [string, 'null']}
+                        at: {type: string, format: date-time}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+  /api/ai/chat/tickets/{ticketId}:
+    get:
+      operationId: getTicket
+      description: One ticket with the admin replies. Another user's ticket answers 404.
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: ticketId, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Ticket, content: {application/json: {schema: {$ref: '#/components/schemas/Ticket'}}}}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/ai/chat/tickets/{ticketId}/replies:
+    post:
+      operationId: replyTicket
+      description: >-
+        ADMIN only. Adds a reply (status ANSWERED, or CLOSED when close is true) and publishes
+        SupportTicketReplied so notification-service tells the buyer. The event is stored in the
+        ticket in the same update and removed only once RabbitMQ confirms it; a failed send is retried
+        with backoff under the same eventId. `notification` says whether the buyer was told yet.
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: ticketId, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [message]
+              properties:
+                message: {type: string, minLength: 1, maxLength: 1000}
+                close: {type: boolean, default: false}
+      responses:
+        '200': {description: Updated ticket, content: {application/json: {schema: {$ref: '#/components/schemas/AdminTicketChange'}}}}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+  /api/ai/chat/tickets/{ticketId}/close:
+    post:
+      operationId: closeTicket
+      description: >-
+        The buyer closes their own ticket once solved; ADMIN closes any and the buyer is notified
+        (SupportTicketReplied, status CLOSED). A closed ticket is final.
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: ticketId, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Closed ticket (an ADMIN also gets `notification`)
+          content: {application/json: {schema: {$ref: '#/components/schemas/AdminTicketChange'}}}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
   /api/ai/chat/tickets:
     get:
       operationId: listTickets
       description: Support tickets created by hand-off. A user sees their own; role ADMIN sees all, with userId.
       security: [{bearerAuth: []}]
+      parameters:
+        - {name: status, in: query, schema: {type: string, enum: [OPEN, ANSWERED, CLOSED, DUPLICATE]}}
       responses:
         '200':
           description: Tickets, newest first (at most 100)
@@ -128,13 +261,19 @@ components:
   schemas:
     Reply:
       type: object
-      required: [conversationId, messageId, reply, intent, sources, handoff, loginRequired]
+      required: [conversationId, messageId, reply, intent, sources, handoff, loginRequired, actions, products,
+                 suggestions]
       properties:
         conversationId: {type: [string, 'null'], description: Null for guests}
         messageId: {type: [string, 'null']}
         reply: {type: string}
-        intent: {type: string, enum: [answer, out_of_scope, order_lookup, handoff, small_talk]}
+        intent:
+          type: string
+          enum: [answer, out_of_scope, order_lookup, cancel_order, product_search, product, handoff, small_talk]
         sources: {type: array, items: {$ref: '#/components/schemas/Source'}}
+        actions: {type: array, items: {$ref: '#/components/schemas/Action'}}
+        products: {type: array, items: {$ref: '#/components/schemas/ProductCard'}}
+        suggestions: {type: array, items: {type: string}, description: Follow-up questions to offer}
         handoff:
           type: object
           required: [suggested, ticketId]
@@ -150,6 +289,41 @@ components:
         sources: [{id: 'faq:faq#0', title: 'Chính sách đổi trả hàng, trả hàng trong bao lâu', source: faq, docId: faq}]
         handoff: {suggested: false, ticketId: null}
         loginRequired: false
+        actions: []
+        products: []
+        suggestions: ['Phí ship bao nhiêu?', 'Đơn hàng của tôi đâu rồi?']
+    Action:
+      type: object
+      required: [type, label]
+      description: >-
+        A button the client renders. The assistant never changes anything itself: for cancel_order
+        (confirm true) the client asks the user again, then calls PUT /api/orders/{orderId}/cancel
+        with the user's own token.
+      properties:
+        type:
+          type: string
+          enum: [open_order, track_delivery, pay_order, cancel_order, open_orders, open_tickets, view_product,
+                 add_to_cart, login]
+        label: {type: string}
+        orderId: {type: string}
+        productId: {type: string}
+        variantId: {type: string}
+        confirm: {type: boolean}
+    ProductCard:
+      type: object
+      required: [id, name, inStock]
+      description: Live from product-service (GET /api/products), not from the knowledge base.
+      properties:
+        id: {type: string}
+        shopId: {type: [string, 'null']}
+        name: {type: string}
+        variantId: {type: [string, 'null'], description: Set when the product has one variant in stock}
+        price: {type: [integer, 'null']}
+        maxPrice: {type: [integer, 'null']}
+        image: {type: [string, 'null']}
+        inStock: {type: boolean}
+        rating: {type: number}
+        ratingCount: {type: integer}
     Source:
       type: object
       required: [id, title, source, docId]
@@ -178,21 +352,48 @@ components:
         content: {type: string}
         intent: {type: [string, 'null']}
         sources: {type: array, items: {$ref: '#/components/schemas/Source'}}
+        actions: {type: array, items: {$ref: '#/components/schemas/Action'}}
+        products: {type: array, items: {$ref: '#/components/schemas/ProductCard'}}
+        suggestions: {type: array, items: {type: string}}
+        feedback: {type: [string, 'null'], enum: [up, down, null]}
         createdAt: {type: string, format: date-time}
+    AdminTicketChange:
+      allOf:
+        - $ref: '#/components/schemas/Ticket'
+        - type: object
+          properties:
+            notification:
+              type: string
+              enum: [SENT, QUEUED, DISABLED, NONE]
+              description: >-
+                SENT: RabbitMQ confirmed the SupportTicketReplied event. QUEUED: stored, will be retried.
+                DISABLED: CHAT_EVENTS_ENABLED is off, the buyer only sees it under their tickets. NONE: an
+                admin closed their own ticket. Only present for ADMIN callers.
     Ticket:
       type: object
-      required: [id, status, question, conversationId, createdAt]
+      required: [id, status, question, conversationId, createdAt, updatedAt, closedAt, replies]
       properties:
         id: {type: string}
         status:
           type: string
-          enum: [OPEN, DUPLICATE]
+          enum: [OPEN, ANSWERED, CLOSED, DUPLICATE]
           description: >-
-            One OPEN ticket per conversation: asking again returns it. DUPLICATE marks extra OPEN
-            tickets stored before that rule existed.
+            OPEN until an admin replies (ANSWERED); asking for support again in the same conversation adds
+            a BUYER reply and reopens it (OPEN). CLOSED is final. One OPEN ticket per conversation: asking
+            again returns it. DUPLICATE marks extra OPEN tickets stored before that rule existed.
         question: {type: string}
         conversationId: {type: [string, 'null']}
         createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        closedAt: {type: [string, 'null'], format: date-time}
+        replies:
+          type: array
+          items:
+            type: object
+            properties:
+              by: {type: string, enum: [ADMIN, BUYER]}
+              message: {type: string}
+              at: {type: string, format: date-time}
         userId: {type: string, description: Only for role ADMIN}
     Error:
       type: object
@@ -208,6 +409,7 @@ components:
   responses:
     Error:
       description: >-
-        INVALID_REQUEST (400), UNAUTHORIZED (401), CONVERSATION_NOT_FOUND (404),
+        INVALID_REQUEST (400), UNAUTHORIZED (401), FORBIDDEN (403), CONVERSATION_NOT_FOUND,
+        TICKET_NOT_FOUND, MESSAGE_NOT_FOUND (404), TICKET_CLOSED (409),
         CHAT_UNAVAILABLE (503: LLM, MongoDB or knowledge base unavailable; retry later)
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}

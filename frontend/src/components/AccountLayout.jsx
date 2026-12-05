@@ -11,6 +11,7 @@ const accountLinks = [
   { to: '/profile/orders', label: 'Đơn mua' },
   { to: '/profile/payments', label: 'Lịch sử giao dịch' },
   { to: '/profile/notifications', label: 'Thông báo' },
+  { to: '/support-tickets', label: 'Phiếu hỗ trợ' },
   { to: '/profile/addresses', label: 'Sổ địa chỉ' },
   { to: '/profile/password', label: 'Đổi mật khẩu' },
   { to: '/seller', label: 'Kênh người bán' },
