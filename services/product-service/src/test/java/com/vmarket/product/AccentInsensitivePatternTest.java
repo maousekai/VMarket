@@ -1,7 +1,9 @@
 package com.vmarket.product;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.text.Normalizer;
 import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
@@ -48,9 +50,57 @@ class AccentInsensitivePatternTest {
 	}
 
 	@Test
-	void longKeywordsAreCappedAndControlCharactersDropped() {
-		String longKeyword = "a".repeat(5000);
-		assertThat(AccentInsensitivePattern.compile(longKeyword).pattern().length()).isLessThan(8000);
+	void accentedLatinOutsideTheVietnameseTableMatchesItselfExactly() {
+		assertThat(matches("Möller", "Möller Kitchen")).isTrue();
+		assertThat(matches("Ångström", "Thước Ångström")).isTrue();
+		assertThat(matches("crème brûlée", "Bánh crème brûlée")).isTrue();
+		// Khong mo rong ra ngoai bang: "ö" khong khop "o" thuong.
+		assertThat(matches("Möller", "Moller")).isFalse();
+		// Chu hoa ngoai bang van khop khong phan biet hoa thuong, ca ten luu dang NFD.
+		assertThat(matches("MÖLLER", "möller")).isTrue();
+		assertThat(matches("Åsa", Normalizer.normalize("åsa", Normalizer.Form.NFD))).isTrue();
+	}
+
+	@Test
+	void namesStoredAsDecomposedUnicodeStillMatch() {
+		String nfd = Normalizer.normalize("Cà Phê Sữa Đá", Normalizer.Form.NFD);
+		assertThat(matches("ca phe", nfd)).isTrue();
+		assertThat(matches("cà phê", nfd)).isTrue();
+		assertThat(matches("sua da", nfd)).isTrue();
+		assertThat(matches("crème", Normalizer.normalize("Bánh crème", Normalizer.Form.NFD))).isTrue();
+		assertThat(matches("Möller", Normalizer.normalize("Möller", Normalizer.Form.NFD))).isTrue();
+	}
+
+	@Test
+	void fullLengthNamesAreNotTruncated() {
+		String prefix = "x".repeat(100);
+		String standard = prefix + " bản tiêu chuẩn";
+		String upgraded = prefix + " bản nâng cấp";
+		assertThat(matches(standard, standard)).isTrue();
+		assertThat(matches(standard, upgraded)).isFalse();
+		// Ten dai toi da (200 ky tu, toan nguyen am) van bien dich duoc va du ngan cho MongoDB.
+		String longest = "ơ".repeat(AccentInsensitivePattern.MAX_KEYWORD_LENGTH);
+		// Gioi han regex cua MongoDB tinh theo byte (32.764).
+		assertThat(AccentInsensitivePattern.compile(longest).pattern()
+				.getBytes(java.nio.charset.StandardCharsets.UTF_8).length).isLessThan(25_000);
+	}
+
+	@Test
+	void keywordsLongerThanTheNameLimitAreRejectedNotTruncated() {
+		String tooLong = "a".repeat(AccentInsensitivePattern.MAX_KEYWORD_LENGTH + 1);
+		assertThat(AccentInsensitivePattern.tooLong(tooLong)).isTrue();
+		assertThat(AccentInsensitivePattern.tooLong("  " + "a".repeat(200) + "  ")).isFalse();
+		assertThatThrownBy(() -> AccentInsensitivePattern.compile(tooLong))
+				.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	void keywordOfOnlyControlCharactersCleansToBlank() {
+		assertThat(AccentInsensitivePattern.clean("\u0000\u0001 \t")).isBlank();
+	}
+
+	@Test
+	void controlCharactersDropped() {
 		// Ky tu dieu khien thanh dau cach, khong lot vao regex gui MongoDB.
 		assertThat(AccentInsensitivePattern.compile("ca\u0000phe").pattern()).doesNotContain("\u0000");
 		assertThat(matches("ca\u0000phe", "cà phê")).isTrue();
