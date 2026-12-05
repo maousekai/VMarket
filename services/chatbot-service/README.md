@@ -98,6 +98,9 @@ Cả ba được lưu cùng lịch sử. Đơn và sản phẩm vừa hiện đ�
   hỗ trợ). Lưu lượng trả lời phiếu thấp nên chấp nhận được; cần đảm bảo giao thì phải thêm outbox.
 - 👍/👎: `POST /messages/{id}/feedback` (chỉ chủ hội thoại). Admin xem `GET /admin/insights`: tổng đánh
   giá, câu hỏi bị từ chối nhiều nhất, câu trả lời bị chấm 👎 kèm góp ý. Trang web admin "Hỗ trợ & Trợ lý AI".
+  Lượt tra cứu đơn, hủy đơn và chuyển hỗ trợ bị chấm 👎 chỉ được đếm (`feedback.downPersonal`), không
+  hiện nội dung, vì câu trả lời chứa dữ liệu đơn của một người (mã đơn, shipper, số tiền). Câu hỏi, câu
+  trả lời và góp ý còn lại được che lúc đọc, nên dữ liệu lưu trước khi có bước che cũng không lộ.
 
 ## Danh tính và dữ liệu riêng tư
 

@@ -10,7 +10,7 @@ import uuid
 from pymongo import ASCENDING, DESCENDING, MongoClient, ReplaceOne, ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
-from privacy import redact
+from privacy import PERSONAL_INTENTS, minimized, redact
 from schemas import now
 
 # A turn's question and reply share createdAt and turnId, so two turns saved in the same millisecond
@@ -149,10 +149,16 @@ class ChatStore:
                                    upsert=True)
 
     def insights(self, limit=20):
-        """Admin: cau hoi bi tu choi nhieu nhat va cac cau tra loi bi cham 👎 gan day."""
+        """Admin: cau hoi bi tu choi nhieu nhat va cac cau tra loi bi cham 👎 gan day.
+
+        Toi thieu hoa theo muc dich (bo sung kho tri thuc): luot tra cuu/huy don/chuyen ho tro chua du
+        lieu don hang cua mot nguoi cu the (ma don, ten shipper, so tien...) nen KHONG dua noi dung vao
+        thong ke, chi duoc dem. Noi dung con lai duoc che lai luc doc, ke ca du lieu luu truoc khi co
+        buoc che o luc ghi.
+        """
         top = list(self.unanswered.find().sort("count", DESCENDING).limit(limit))
-        down = list(self.messages.find({"feedback.rating": "down"}, {"content": 1, "intent": 1, "feedback": 1,
-                                                                       "turnId": 1, "conversationId": 1})
+        down = list(self.messages.find({"feedback.rating": "down", "intent": {"$nin": list(PERSONAL_INTENTS)}},
+                                       {"content": 1, "intent": 1, "feedback": 1, "turnId": 1})
                     .sort("feedback.at", DESCENDING).limit(limit))
         questions = {}
         turns = [m["turnId"] for m in down if m.get("turnId")]
@@ -160,7 +166,10 @@ class ChatStore:
             for asked in self.messages.find({"turnId": {"$in": turns}, "role": "user"}, {"turnId": 1, "content": 1}):
                 questions[asked["turnId"]] = asked["content"]
         counts = {rating: self.messages.count_documents({"feedback.rating": rating}) for rating in ("up", "down")}
-        return top, [{**m, "question": questions.get(m.get("turnId"))} for m in down], counts
+        counts["downPersonal"] = self.messages.count_documents(
+            {"feedback.rating": "down", "intent": {"$in": list(PERSONAL_INTENTS)}})
+        return ([{**q, "question": redact(q.get("question"))} for q in top],
+                [minimized(m, questions.get(m.get("turnId"))) for m in down], counts)
 
     # ---- SupportTicket ----
     def open_ticket(self, user_id, conversation_id, question):

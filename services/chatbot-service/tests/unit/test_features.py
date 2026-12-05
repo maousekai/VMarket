@@ -337,6 +337,44 @@ class Feedback(unittest.TestCase):
                          "Gọi [số điện thoại] hoặc [email] hỏi thủ đô của Pháp")
         self.assertEqual(insights["disliked"][0]["comment"], "Đơn [mã đơn], stk [số]")
 
+    def test_disliked_order_answers_are_counted_but_never_shown_in_insights(self):
+        h = Features()
+        h.orders.orders[ALICE] = [{**order(status="CANCELLED"), "paymentMethod": "VNPAY"}]
+        h.backend.payments[ORDER] = {"id": 7, "orderId": ORDER, "method": "VNPAY", "status": "SUCCEEDED",
+                                     "amount": 300000}
+        h.backend.refunds[7] = [{"status": "PENDING", "amount": 300000}]
+        lookup = h.ask(f"đơn {ORDER} hoàn tiền chưa, gọi tôi 0905123456", bearer()).json()
+        self.assertEqual(lookup["intent"], "order_lookup")
+        h.client.post(f"{BASE}/messages/{lookup['messageId']}/feedback", headers=bearer(),
+                      json={"rating": "down", "comment": "shipper Trần Bình chưa gọi"})
+        general = h.ask("Chính sách đổi trả như thế nào?", bearer()).json()
+        h.client.post(f"{BASE}/messages/{general['messageId']}/feedback", headers=bearer(), json={"rating": "down"})
+        insights = h.client.get(f"{BASE}/admin/insights", headers=ADMIN).json()
+        self.assertEqual(insights["feedback"], {"up": 0, "down": 2, "downPersonal": 1})
+        self.assertEqual([d["messageId"] for d in insights["disliked"]], [general["messageId"]])
+        text = str(insights)
+        for secret in (ORDER, "0905123456", "300.000", "Trần Bình"):
+            self.assertNotIn(secret, text)
+
+    def test_data_saved_before_masking_is_masked_when_admins_read_it(self):
+        h = Features()
+        body = h.ask("Chính sách đổi trả như thế nào?", bearer()).json()
+        # Ban ghi cu (truoc khi co buoc che luc ghi): noi dung nguyen van trong kho.
+        asked = next(m for m in h.store.messages if m["role"] == "user" and m["turnId"] == next(
+            x for x in h.store.messages if x["_id"] == body["messageId"])["turnId"])
+        asked["content"] = "Đổi trả đơn 01JBQ9YDX7K3M8N5P2R4T6V8W5 gửi về a.b@gmail.com"
+        answer = next(m for m in h.store.messages if m["_id"] == body["messageId"])
+        answer["content"] += " Liên hệ 0905 123 456."
+        answer["feedback"] = {"rating": "down", "at": answer["createdAt"], "comment": "stk 1234567890123"}
+        h.store.unanswered["x"] = {"question": "hẻm 12 Lê Duẩn, gọi +84 905 123 456", "count": 9,
+                                   "lastAskedAt": answer["createdAt"]}
+        insights = h.client.get(f"{BASE}/admin/insights", headers=ADMIN).json()
+        self.assertEqual(insights["unanswered"][0]["question"], "[địa chỉ] Lê Duẩn, gọi [số điện thoại]")
+        disliked = insights["disliked"][0]
+        self.assertEqual(disliked["question"], "Đổi trả đơn [mã đơn] gửi về [email]")
+        self.assertTrue(disliked["answer"].endswith("Liên hệ [số điện thoại]."))
+        self.assertEqual(disliked["comment"], "stk [số]")
+
     def test_owner_rates_an_answer_and_admin_sees_the_disliked_ones(self):
         h = Features()
         body = h.ask("Chính sách đổi trả như thế nào?", bearer()).json()
@@ -350,7 +388,7 @@ class Feedback(unittest.TestCase):
         page = h.client.get(f"{BASE}/conversations/{body['conversationId']}/messages", headers=bearer()).json()
         self.assertEqual(page["messages"][-1]["feedback"], "down")
         insights = h.client.get(f"{BASE}/admin/insights", headers=ADMIN).json()
-        self.assertEqual(insights["feedback"], {"up": 0, "down": 1})
+        self.assertEqual(insights["feedback"], {"up": 0, "down": 1, "downPersonal": 0})
         self.assertEqual(insights["disliked"][0]["question"], "Chính sách đổi trả như thế nào?")
         self.assertEqual(insights["disliked"][0]["comment"], "Thiếu phí ship")
 

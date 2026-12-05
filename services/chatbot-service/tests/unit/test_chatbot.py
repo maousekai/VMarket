@@ -16,7 +16,7 @@ from llm import NO_ANSWER, Answerer
 from main import create_app
 from manage import faq_chunks, ingest_catalog, ingest_faq
 from orders import OrderClient, describe, order_intent
-from privacy import redact
+from privacy import PERSONAL_INTENTS, minimized, redact
 from schemas import ChatError, now
 from settings import Settings
 
@@ -160,10 +160,13 @@ class MemoryStore:
 
     def insights(self, limit=20):
         top = sorted(self.unanswered.values(), key=lambda q: -q["count"])[:limit]
-        down = [m for m in self.messages if (m.get("feedback") or {}).get("rating") == "down"][-limit:][::-1]
+        disliked = [m for m in self.messages if (m.get("feedback") or {}).get("rating") == "down"]
+        down = [m for m in disliked if m.get("intent") not in PERSONAL_INTENTS][-limit:][::-1]
         asked = {m["turnId"]: m["content"] for m in self.messages if m["role"] == "user"}
         counts = {r: sum(1 for m in self.messages if (m.get("feedback") or {}).get("rating") == r) for r in ("up", "down")}
-        return top, [{**m, "question": asked.get(m["turnId"])} for m in down], counts
+        counts["downPersonal"] = sum(1 for m in disliked if m.get("intent") in PERSONAL_INTENTS)
+        return ([{**q, "question": redact(q["question"])} for q in top],
+                [minimized(m, asked.get(m["turnId"])) for m in down], counts)
 
     def ticket(self, ticket_id, user_id=None):
         return next((t for t in self.tickets if t["_id"] == ticket_id and user_id in (None, t["userId"])), None)

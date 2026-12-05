@@ -119,7 +119,9 @@ paths:
       description: >-
         ADMIN only. Rating totals, the questions the assistant refused most often (stored without who
         asked, personal data masked, kept CHAT_UNANSWERED_RETENTION_DAYS) and the latest answers rated
-        down, to grow the knowledge base.
+        down, to grow the knowledge base. Down-rated order lookup, cancellation and hand-off turns carry
+        one person's order data, so they are only counted (downPersonal), never listed. Every question,
+        answer and comment returned is masked when read, including data stored before masking existed.
       security: [{bearerAuth: []}]
       parameters:
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
@@ -131,7 +133,12 @@ paths:
               schema:
                 type: object
                 properties:
-                  feedback: {type: object, properties: {up: {type: integer}, down: {type: integer}}}
+                  feedback:
+                    type: object
+                    properties:
+                      up: {type: integer}
+                      down: {type: integer}
+                      downPersonal: {type: integer, description: Down-rated order/cancel/hand-off turns, not listed}
                   unanswered:
                     type: array
                     items:

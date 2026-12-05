@@ -26,3 +26,16 @@ def redact(text):
     for pattern, label in PATTERNS:
         text = pattern.sub(label, text)
     return text
+
+
+# Y dinh ma cau tra loi chua du lieu don hang cua mot nguoi cu the (ma don, ten/so shipper, so tien,
+# trang thai hoan tien...). Thong ke cho admin chi dem cac luot nay, khong hien noi dung.
+PERSONAL_INTENTS = frozenset({"order_lookup", "cancel_order", "handoff"})
+
+
+def minimized(message, question):
+    """Luot bi cham 👎 dua vao thong ke: cau hoi, cau tra loi va gop y deu da che (ke ca du lieu cu)."""
+    feedback = dict(message.get("feedback") or {})
+    if feedback.get("comment"):
+        feedback["comment"] = redact(feedback["comment"])
+    return {**message, "content": redact(message.get("content")), "question": redact(question), "feedback": feedback}
