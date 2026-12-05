@@ -76,7 +76,7 @@ public class OrderPricing {
 			}
 			priced.put(lineKey(line.productId(), line.variantId()), new CartItemView(line.productId(),
 					line.variantId(), line.shopId(), line.quantity(), current,
-					current.multiply(BigDecimal.valueOf(line.quantity()))));
+					current.multiply(BigDecimal.valueOf(line.quantity())), line.updatedAt()));
 		}
 
 		if (!unavailable.isEmpty()) {

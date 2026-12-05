@@ -133,8 +133,11 @@ export default function VnpayReturnPage() {
               >
                 Xem chi tiết đơn
               </Link>
-              <Link className="button button--secondary" to="/">
-                Tiếp tục mua sắm
+              <Link
+                className="button button--secondary"
+                to={result.kind === 'warning' ? '/cart' : '/'}
+              >
+                {result.kind === 'warning' ? 'Về giỏ hàng' : 'Tiếp tục mua sắm'}
               </Link>
             </div>
           </>

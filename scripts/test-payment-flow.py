@@ -18,7 +18,6 @@ import os
 import re
 from pathlib import Path
 import secrets
-import socket
 import subprocess
 import tempfile
 import threading
@@ -109,6 +108,10 @@ class Dependencies(BaseHTTPRequestHandler):
         elif "/addresses/" in self.path:
             self.reply(dict(id=ADDRESS, recipientName="Race Test", phone="0900000000", province="Da Nang",
                             district="Hai Chau", ward="Test", streetAddress="Fixture address"))
+        elif self.path == "/api/payments/methods":
+            # Order and Payment start sequentially but both need the other's URL.
+            self.reply(http("GET", self.server.payment_url + self.path,
+                            headers={"Authorization": self.headers["Authorization"]}))
         else:
             self.reply({}, 404)
 
@@ -167,14 +170,13 @@ class Suite:
         return len(rows) >= 6 and all(row[1:] == ["0", "0"] for row in rows if row[0] != "flow-audit")
 
     def start_service(self, name, options):
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            port = sock.getsockname()[1]
         jar = ROOT / "services" / name / "target" / f"{name}-0.0.1-SNAPSHOT.jar"
         assert jar.is_file(), f"Build first: missing {jar}"
-        log = (self.output / f"{name}.log").open("w", encoding="utf-8")
+        log_path = self.output / f"{name}.log"
+        log = log_path.open("w", encoding="utf-8")
         self.files.append(log)
-        props = {"server.port": port, "auth.jwt.secret": SECRET, "app.internal-api-key": SECRET,
+        props = {"server.address": "127.0.0.1", "server.port": 0,
+                 "auth.jwt.secret": SECRET, "app.internal-api-key": SECRET,
                  "spring.rabbitmq.port": self.rp[5672], "spring.rabbitmq.publisher-confirm-type": "correlated",
                  "spring.rabbitmq.publisher-returns": "true", "spring.jpa.show-sql": "false",
                  "spring.datasource.hikari.maximum-pool-size": 4, "app.outbox.delay": 200,
@@ -183,9 +185,17 @@ class Suite:
         process = subprocess.Popen([self.java, "-Xms64m", "-Xmx256m", "-XX:ActiveProcessorCount=2", "-jar", str(jar),
                                     *(f"--{key}={value}" for key, value in props.items())], env=env, stdout=log, stderr=subprocess.STDOUT)
         self.processes.append(process)
-        url = f"http://127.0.0.1:{port}"
-        wait_for(name + " health", lambda: http("GET", url + "/actuator/health")["status"] == "UP", 150)
-        return url
+
+        def healthy_url():
+            if process.poll() is not None:
+                raise RuntimeError(f"{name} exited with code {process.returncode}. See {log_path}")
+            started = re.search(r"Tomcat started on port (\d+)", log_path.read_text(encoding="utf-8", errors="replace"))
+            if started:
+                url = f"http://127.0.0.1:{started.group(1)}"
+                if http("GET", url + "/actuator/health")["status"] == "UP":
+                    return url
+
+        return wait_for(name + " health", healthy_url, 150)
 
     def setup(self):
         run("docker", "info", "--format", "{{.ServerVersion}}")
@@ -220,12 +230,14 @@ class Suite:
             variants=[dict(_id=VARIANT, sku="fixture", attributes={}, price=3000, currency="VND", stock=20,
                            reservedStock=0, soldCount=0, deleted=False)])) + ")")
         self.order = self.start_service("order-service", {**datasource, "app.cart-service.base-url": stub,
-                                        "app.cart-service.internal-api-key": SECRET, "app.user-service.base-url": stub,
-                                        "app.product-service.base-url": self.product})
+                                            "app.cart-service.internal-api-key": SECRET, "app.user-service.base-url": stub,
+                                            "app.product-service.base-url": self.product,
+                                            "app.payment-service.base-url": stub})
         datasource["spring.datasource.url"] = datasource["spring.datasource.url"].replace("vmarket_order", "vmarket_payment")
         self.payment = self.start_service("payment-service", {**datasource, "app.order-service.base-url": self.order,
             "app.vnpay.enabled": "true", "app.vnpay.tmn-code": "FLOWTEST",
             "app.vnpay.hash-secret": HASH_SECRET})
+        self.server.payment_url = self.payment
 
     def create(self, method="VNPAY"):
         order = http("POST", self.order + "/api/orders", dict(addressId=ADDRESS, paymentMethod=method), self.token, 201)

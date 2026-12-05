@@ -12,7 +12,7 @@ class DeliveryMigrationTest {
     void existingOrderSchemaCanUpgradeToDeliveryMigration() {
         String url = "jdbc:h2:mem:delivery-migration;MODE=PostgreSQL;DB_CLOSE_DELAY=-1";
         Flyway.configure().dataSource(url, "sa", "").target("2").load().migrate();
-        var flyway = Flyway.configure().dataSource(url, "sa", "").load();
+        var flyway = Flyway.configure().dataSource(url, "sa", "").target("14").load();
         flyway.migrate();
         assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("14");
         var jdbc = new JdbcTemplate(new DriverManagerDataSource(url, "sa", ""));

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes } from 'react-router-dom'
 import { AuthContext } from '../auth/useAuth'
 import PaymentPage from './PaymentPage'
 import PaymentHistoryPage from './PaymentHistoryPage'
@@ -182,23 +182,24 @@ describe('PaymentPage', () => {
 })
 
 describe('PaymentPage redirect', () => {
-  it('sends the browser to VNPay right after checkout', async () => {
+  it('sends the browser to VNPay once and clears the flag for browser Back', async () => {
     const assign = vi.fn()
     vi.stubGlobal('location', { ...window.location, assign })
-    render(
-      <AuthContext.Provider value={auth}>
-        <MemoryRouter
-          initialEntries={[{ pathname: `/payment/${ORDER}`, state: { autoRedirect: true } }]}
-        >
-          <Routes>
-            <Route path="/payment/:orderId" element={<PaymentPage />} />
-          </Routes>
-        </MemoryRouter>
-      </AuthContext.Provider>,
-    )
-    await waitFor(() => expect(assign).toHaveBeenCalledWith(pending.checkoutUrl))
-    expect(assign).toHaveBeenCalledTimes(1)
-    vi.unstubAllGlobals()
+    const router = createMemoryRouter([{ path: '/payment/:orderId', element: <PaymentPage /> }], {
+      initialEntries: [{ pathname: `/payment/${ORDER}`, state: { autoRedirect: true } }],
+    })
+    try {
+      render(
+        <AuthContext.Provider value={auth}>
+          <RouterProvider router={router} />
+        </AuthContext.Provider>,
+      )
+      await waitFor(() => expect(assign).toHaveBeenCalledWith(pending.checkoutUrl))
+      expect(router.state.location.state.autoRedirect).toBe(false)
+      expect(assign).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 

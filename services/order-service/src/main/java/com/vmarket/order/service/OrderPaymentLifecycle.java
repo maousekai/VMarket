@@ -27,6 +27,15 @@ public class OrderPaymentLifecycle {
         if (order.getStatus() == OrderStatus.WAITING_PAYMENT
                 && "VNPAY".equals(order.getPaymentMethod())) {
             change(order, OrderStatus.PENDING);
+            var purchasedItems = order.getItems().stream()
+                    .filter(item -> item.getCartUpdatedAt() != null)
+                    .map(item -> new CartItemsPurchased.Item(
+                            item.getProductId(), item.getVariantId(), item.getCartUpdatedAt()))
+                    .toList();
+            if (!purchasedItems.isEmpty()) {
+                outbox.add(EventType.CART_ITEMS_PURCHASED,
+                        new CartItemsPurchased(id, order.getUserId(), purchasedItems));
+            }
         } else if (order.getStatus() == OrderStatus.CANCELLED) {
             // Reconcile success racing cancellation, including cancellation consumed before the
             // webhook.

@@ -56,7 +56,7 @@ class LegacyInternalPathsDisabledTest {
 
 	@Test
 	void internalRouteStillWorks() throws Exception {
-		when(cartService.getCart("user-1"))
+		when(cartService.getCartForCheckout("user-1"))
 				.thenReturn(new CartResponse("user-1", List.of(), 0, BigDecimal.ZERO, Instant.now()));
 		mockMvc.perform(get("/internal/cart").header(InternalApiProperties.HEADER, internalApiProperties.getApiKey())
 				.header(InternalApiProperties.USER_ID_HEADER, "user-1")).andExpect(status().isOk());
