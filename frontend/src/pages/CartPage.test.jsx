@@ -64,16 +64,17 @@ const auth = (value = session) => ({ session: value, bootstrapState: 'ready' })
 function renderWithCart(ui, { path = '/cart', user = session } = {}) {
   return render(
     <AuthContext.Provider value={auth(user)}>
-      <CartProvider>
-        <MemoryRouter initialEntries={[path]}>
+      <MemoryRouter initialEntries={[path]}>
+        <CartProvider>
           <Routes>
             <Route path="/cart" element={ui} />
             <Route path="/checkout" element={<p>Trang thanh toán</p>} />
             <Route path="/login" element={<p>Trang đăng nhập</p>} />
             <Route path="/products/:id" element={ui} />
+            <Route path="/admin" element={ui} />
           </Routes>
-        </MemoryRouter>
-      </CartProvider>
+        </CartProvider>
+      </MemoryRouter>
     </AuthContext.Provider>,
   )
 }
@@ -113,6 +114,21 @@ describe('withQuantity', () => {
 })
 
 describe('CartPage', () => {
+  it('loads the cart for a buyer who also holds the admin role', async () => {
+    renderWithCart(<CartPage />, { user: { ...session, roles: ['BUYER', 'ADMIN'] } })
+    expect(await screen.findByRole('region', { name: 'Danang Apparel' })).toBeInTheDocument()
+    expect(getCart).toHaveBeenCalled()
+  })
+
+  it('skips the cart call while a buyer-admin is inside the admin area', async () => {
+    renderWithCart(<p>Quản trị</p>, {
+      path: '/admin',
+      user: { ...session, roles: ['BUYER', 'ADMIN'] },
+    })
+    expect(await screen.findByText('Quản trị')).toBeInTheDocument()
+    expect(getCart).not.toHaveBeenCalled()
+  })
+
   it('groups items by shop with product details and totals', async () => {
     renderWithCart(<CartPage />)
     const apparel = await screen.findByRole('region', { name: 'Danang Apparel' })

@@ -52,6 +52,16 @@ export function productToForm(product) {
 
 const isWholeNumber = (value) => /^\d+$/.test(String(value).trim())
 
+// Gia: so nguyen tron, hoac phan nhom nghin nhat quan bang "." hay "," tren TOAN BO chuoi
+// ("1.500.000", "150,000"). "1234.567", "150.5", "1.500,000" khong hop le.
+const GROUPED_PRICE = /^\d{1,3}(?:([.,])\d{3})(?:\1\d{3})*$/
+
+/** Chuoi gia da bo dau nhom nghin neu dung dinh dang; sai dinh dang thi tra nguyen (da trim). */
+export function normalizePrice(value) {
+  const text = String(value ?? '').trim()
+  return GROUPED_PRICE.test(text) ? text.replace(/[.,]/g, '') : text
+}
+
 /** Loi theo tung truong, khop rang buoc cua ProductRequest phia backend. */
 export function validateProductForm(form) {
   const errors = {}
@@ -86,7 +96,8 @@ export function validateProductForm(form) {
     else if (skus.has(sku.toLowerCase())) errors[`${prefix}.sku`] = 'SKU bị trùng.'
     else skus.set(sku.toLowerCase(), index)
 
-    if (!isWholeNumber(variant.price) || Number(variant.price) <= 0)
+    const price = normalizePrice(variant.price)
+    if (!isWholeNumber(price) || Number(price) <= 0)
       errors[`${prefix}.price`] = 'Giá phải là số nguyên lớn hơn 0.'
     if (!isWholeNumber(variant.stock)) errors[`${prefix}.stock`] = 'Tồn kho là số nguyên ≥ 0.'
     else if (Number(variant.stock) < (variant.reservedStock || 0))
@@ -133,7 +144,7 @@ export function formToRequest(form, { shopId, status = PRODUCT_STATUS.active }) 
           .filter((item) => item.name.trim() && item.value.trim())
           .map((item) => [item.name.trim(), item.value.trim()]),
       ),
-      price: Number(variant.price),
+      price: Number(normalizePrice(variant.price)),
       stock: Number(variant.stock),
     })),
   }

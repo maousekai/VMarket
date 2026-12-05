@@ -105,7 +105,7 @@ describe('useDeliveryTracking', () => {
     expect(FakeSocket.instances).toHaveLength(0)
   })
 
-  it('ends quietly when the trip finished before a ticket could be issued', async () => {
+  it('pauses quietly when a ticket is temporarily unavailable', async () => {
     // Shipper vua giao xong trong luc dang noi lai: server tra 409 cho ve moi.
     const { result } = renderHook(() => useDeliveryTracking('order-1'))
     await waitFor(() => expect(socket()).toBeTruthy())
@@ -119,7 +119,8 @@ describe('useDeliveryTracking', () => {
     })
     expect(issueTrackingTicket).toHaveBeenCalledTimes(2)
     expect(FakeSocket.instances).toHaveLength(1)
-    expect(result.current.connection).toBe('ended')
+    // Khong bao "da ket thuc": chuyen co the con giao lai (IN_TRANSIT -> FAILED -> giao lai).
+    expect(result.current.connection).toBe('paused')
     // Van thu lai cham phong khi 409 khong phai vi chuyen da xong.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30000)

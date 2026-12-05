@@ -36,6 +36,9 @@ const TABS = [
   ['done', 'Đã kết thúc'],
 ]
 const PAGE_SIZE = 20
+// Pham vi "finished" cua danh sach shipper (khop backend): ngoai DELIVERED / RETURNED con gom
+// RETURN_DROPPED_OFF, khi shipper da tra hang cho moi shop va chi con cho shop xac nhan.
+const isShipperFinished = (status) => isTerminalStatus(status) || status === 'RETURN_DROPPED_OFF'
 // Tu lam moi de chuyen moi duoc phan cong hien len ma shipper khong phai bam "Lam moi".
 const AUTO_REFRESH_MS = 30_000
 const groupThousands = (digits) => (digits ? Number(digits).toLocaleString('vi-VN') : '')
@@ -688,7 +691,7 @@ export default function ShipperPage() {
 
   function onChanged(updated) {
     // Chuyen vua ket thuc: bao ket qua ro rang (truoc day the bien mat ma khong co loi nao).
-    if (isTerminalStatus(updated.status)) {
+    if (isShipperFinished(updated.status)) {
       const cod = Number(updated.codAmount || 0)
       setNotice(
         updated.status === 'DELIVERED'
@@ -706,8 +709,8 @@ export default function ShipperPage() {
 
   const state = tab === 'active' ? active : done
   const visible =
-    tab === 'active' ? active.items.filter((item) => !isTerminalStatus(item.status)) : done.items
-  const activeCount = active.items.filter((item) => !isTerminalStatus(item.status)).length
+    tab === 'active' ? active.items.filter((item) => !isShipperFinished(item.status)) : done.items
+  const activeCount = active.items.filter((item) => !isShipperFinished(item.status)).length
   const trackingCount = active.items.filter((item) =>
     ['PICKED_UP', 'IN_TRANSIT', 'RETURNING'].includes(item.status),
   ).length

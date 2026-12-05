@@ -167,12 +167,29 @@ describe('SellerProductFormPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Đăng bán' }))
     expect(await screen.findByText('Giá phải là số nguyên lớn hơn 0.')).toBeInTheDocument()
     expect(screen.getByText('Tồn kho là số nguyên ≥ 0.')).toBeInTheDocument()
-    // Dau cham ngan cach nghin trong gia van duoc chap nhan.
+    // Dau cham ngan cach nghin trong gia van duoc chap nhan (bo dau khi roi o).
     fireEvent.change(price, { target: { value: '1.500.000' } })
+    fireEvent.blur(price)
     expect(price).toHaveValue('1500000')
     // Dau thap phan khong bi nuot: "150.5" giu nguyen de bao loi.
     fireEvent.change(price, { target: { value: '150.5' } })
+    fireEvent.blur(price)
     expect(price).toHaveValue('150.5')
+    expect(createProduct).not.toHaveBeenCalled()
+  })
+
+  it('rejects a price whose grouping is malformed and a stock with inner spaces', async () => {
+    renderAt('/seller/products/new')
+    const price = await screen.findByLabelText('Giá bán (₫) *')
+    const stock = screen.getByLabelText('Tồn kho *')
+    fireEvent.change(price, { target: { value: '1234.567' } })
+    fireEvent.blur(price)
+    fireEvent.change(stock, { target: { value: '1 5' } })
+    expect(price).toHaveValue('1234.567')
+    expect(stock).toHaveValue('1 5')
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng bán' }))
+    expect(await screen.findByText('Giá phải là số nguyên lớn hơn 0.')).toBeInTheDocument()
+    expect(screen.getByText('Tồn kho là số nguyên ≥ 0.')).toBeInTheDocument()
     expect(createProduct).not.toHaveBeenCalled()
   })
 

@@ -63,11 +63,12 @@ export default function useDeliveryTracking(orderId, { enabled = true } = {}) {
       } catch (failure) {
         if (disposed) return
         const status = failure?.response?.status
-        // 409: chuyen khong con theo doi duoc (thuong la vua giao xong). Bao "da ket thuc" thay vi
-        // "Mat ket noi, dang noi lai"; trang cha tai lai chi tiet va tat hook neu chuyen da xong
-        // (huy hen gio ben duoi). Neu chuyen van chay (409 vi ly do khac) thi thu lai cham.
+        // 409: tam thoi khong theo doi duoc (vua giao xong, hoac lan giao that bai va chuyen con
+        // giao lai). Trang thai trung tinh 'paused': chi bao "da ket thuc" khi trang thai chuyen xac
+        // nhan. Trang cha tai lai chi tiet va tat hook neu chuyen da xong (huy hen gio ben duoi);
+        // neu chuyen van tiep tuc thi thu lai cham.
         if (status === 409) {
-          setState((previous) => ({ ...previous, connection: 'ended', error: '' }))
+          setState((previous) => ({ ...previous, connection: 'paused', error: '' }))
           timer = setTimeout(connect, ENDED_RECHECK_MS)
           return
         }
