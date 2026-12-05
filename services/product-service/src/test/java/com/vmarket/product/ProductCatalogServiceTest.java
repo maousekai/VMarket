@@ -109,6 +109,18 @@ class ProductCatalogServiceTest {
 	}
 
 	@Test
+	void browseRejectsKeywordLongerThanProductNameLimit() {
+		assertThatThrownBy(() -> service.browse("a".repeat(201), null, null, null, null, null, "NEWEST", 0, 20))
+				.isInstanceOfSatisfying(ApiException.class, error -> {
+					assertThat(error.getCode()).isEqualTo("KEYWORD_TOO_LONG");
+					assertThat(error.getStatus()).isEqualTo(org.springframework.http.HttpStatus.BAD_REQUEST);
+				})
+				.hasMessageContaining("tối đa 200");
+		verify(query, never()).search(any(), any(), any(), any(), any(), any(), any(),
+				org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt());
+	}
+
+	@Test
 	void updateRejectsAnotherSeller() {
 		Product product = product("seller-owner", 0);
 		when(repository.findById("product-1")).thenReturn(Optional.of(product));
