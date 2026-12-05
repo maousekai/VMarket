@@ -223,16 +223,52 @@ class OrderStatusTransitionTest {
     }
 
     @Test
-    void paymentRefundedFinishesTheRefundOnceAndIgnoresOrdersNotWaitingForOne() {
+    void onlyAFullRefundConfirmedByPaymentServiceFinishesTheRefund() {
         String id = order(OrderStatus.CANCELLED, "VNPAY", PaymentStatus.REFUND_PENDING);
-        payments.refunded(id);
-        payments.refunded(id);
+        // Khoản trả hàng một phần xong trong khi khoản huỷ đơn còn PENDING: chưa hoàn đủ.
+        payments.refunded(id, false);
+        assertState(id, OrderStatus.CANCELLED, PaymentStatus.REFUND_PENDING);
+        // Event cũ (trước khi có cờ) không được coi là đã hoàn đủ.
+        payments.refunded(id, null);
+        assertState(id, OrderStatus.CANCELLED, PaymentStatus.REFUND_PENDING);
+        payments.refunded(id, true);
+        payments.refunded(id, true);
+        // Event "chưa đủ" của khoản trước tới muộn (sai thứ tự) không kéo đơn lùi lại.
+        payments.refunded(id, false);
         assertState(id, OrderStatus.CANCELLED, PaymentStatus.REFUNDED);
-        String legacy = order(OrderStatus.CANCELLED, "VNPAY", PaymentStatus.UNPAID);
-        payments.refunded(legacy);
-        assertState(legacy, OrderStatus.CANCELLED, PaymentStatus.UNPAID);
-        payments.refunded("missing-order");
+        payments.refunded("missing-order", true);
         assertThat(events.count()).isZero();
+    }
+
+    @Test
+    void fullRefundArrivingBeforeTheOrderKnewItWasPaidStillEndsRefunded() {
+        // Đơn cũ trước V15 / LatePaymentReceived chưa tới: UNPAID → PAID → REFUND_PENDING → REFUNDED.
+        String legacy = order(OrderStatus.CANCELLED, "VNPAY", PaymentStatus.UNPAID);
+        payments.refunded(legacy, true);
+        assertState(legacy, OrderStatus.CANCELLED, PaymentStatus.REFUNDED);
+        payments.latePayment(legacy);
+        assertState(legacy, OrderStatus.CANCELLED, PaymentStatus.REFUNDED);
+        assertThat(events.count()).isZero();
+    }
+
+    @Test
+    void latePaymentMarksTheRefundWithoutRevivingTheOrder() {
+        String cancelled = order(OrderStatus.CANCELLED, "VNPAY", PaymentStatus.UNPAID);
+        payments.latePayment(cancelled);
+        payments.latePayment(cancelled);
+        assertState(cancelled, OrderStatus.CANCELLED, PaymentStatus.REFUND_PENDING);
+        // Tiền về muộn khi đơn còn WAITING_PAYMENT: PaymentFailed(EXPIRED) tới sau mới huỷ đơn.
+        String waiting = order(OrderStatus.WAITING_PAYMENT, "VNPAY", PaymentStatus.UNPAID);
+        payments.latePayment(waiting);
+        assertState(waiting, OrderStatus.WAITING_PAYMENT, PaymentStatus.REFUND_PENDING);
+        payments.fail(waiting);
+        assertState(waiting, OrderStatus.CANCELLED, PaymentStatus.REFUND_PENDING);
+        assertThat(events.count()).as("chỉ OrderStatusChanged của lần huỷ").isEqualTo(1);
+        // Đơn đã chạy tiếp (không thể là tiền muộn) thì bỏ qua.
+        String shipped = order(OrderStatus.SHIPPED, "VNPAY", PaymentStatus.UNPAID);
+        payments.latePayment(shipped);
+        assertState(shipped, OrderStatus.SHIPPED, PaymentStatus.UNPAID);
+        payments.latePayment("missing-order");
     }
 
     @Test
@@ -247,6 +283,8 @@ class OrderStatusTransitionTest {
         order.markRefunded();
         assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.REFUNDED);
         assertThatThrownBy(order::markRefunded).isInstanceOf(IllegalOrderTransitionException.class);
+        order.markFullyRefunded();
+        assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.REFUNDED);
     }
 
     // ---- Illegal transitions ----

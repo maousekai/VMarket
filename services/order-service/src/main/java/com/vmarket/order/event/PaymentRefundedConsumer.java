@@ -7,7 +7,7 @@ import lombok.RequiredArgsConstructor;
 
 import org.springframework.stereotype.Component;
 
-/** Payment-service hoàn tiền xong: đơn chuyển REFUND_PENDING → REFUNDED (PBL6-63). */
+/** Payment-service hoàn xong một khoản; đơn chỉ chuyển REFUNDED khi đã hoàn đủ (PBL6-63). */
 @Component
 @RequiredArgsConstructor
 public class PaymentRefundedConsumer implements EventConsumer<PaymentRefunded> {
@@ -22,6 +22,6 @@ public class PaymentRefundedConsumer implements EventConsumer<PaymentRefunded> {
     }
 
     public void handle(PaymentRefunded payload, EventEnvelope envelope) {
-        lifecycle.refunded(payload.orderId());
+        lifecycle.refunded(payload.orderId(), payload.fullyRefunded());
     }
 }

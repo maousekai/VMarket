@@ -5,11 +5,13 @@ package com.vmarket.order.entity;
  *
  * <pre>
  *   UNPAID ──VNPAY PaymentSucceeded / COD giao thành công──> PAID ──huỷ đơn đã thu tiền──> REFUND_PENDING
- *   REFUND_PENDING ──PaymentRefunded từ payment-service──> REFUNDED
+ *   UNPAID ──LatePaymentReceived (tiền về sau khi đơn hết hạn/huỷ)──> PAID ──> REFUND_PENDING
+ *   REFUND_PENDING ──PaymentRefunded(fullyRefunded=true) từ payment-service──> REFUNDED
  * </pre>
  *
  * <p>Với COD, order-service suy ra PAID khi giao hàng thành công. Payment-service xác nhận
- * thu tiền COD và kết quả hoàn tiền; REFUNDED chỉ được ghi khi payment-service báo đã hoàn xong.
+ * thu tiền COD và kết quả hoàn tiền; REFUNDED chỉ được ghi khi payment-service báo đã hoàn ĐỦ
+ * (không còn khoản hoàn PENDING), không phải khi một khoản trong nhiều khoản hoàn xong.
  */
 public enum PaymentStatus {
 	UNPAID,

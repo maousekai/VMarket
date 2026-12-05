@@ -55,8 +55,9 @@ public record OrderResponse(
 		@Schema(example = "PAID", allowableValues = {"UNPAID", "PAID", "REFUND_PENDING", "REFUNDED"},
 				description = "Trạng thái thanh toán theo đơn. PAID dựa trên PaymentSucceeded với VNPAY"
 						+ " hoặc DELIVERED với COD. Payment-service xác nhận thu COD qua COD_COLLECTED."
-						+ " REFUND_PENDING nghĩa là đơn đang chờ payment-service xử lý hoàn tiền;"
-						+ " REFUNDED chỉ khi payment-service báo đã hoàn xong (PaymentRefunded)."
+						+ " REFUND_PENDING nghĩa là đơn đang chờ payment-service xử lý hoàn tiền (kể cả tiền"
+						+ " VNPay về sau khi đơn đã hết hạn/huỷ); REFUNDED chỉ khi payment-service báo đã hoàn"
+						+ " đủ mọi khoản (PaymentRefunded với fullyRefunded=true)."
 						+ " Đơn đã huỷ hoặc hoàn về shop TRƯỚC khi có trục thanh toán (migration V15) giữ"
 						+ " UNPAID dù có thể đã thu/hoàn tiền: với các đơn cũ đó field này không đáng tin,"
 						+ " xem payment-service.")

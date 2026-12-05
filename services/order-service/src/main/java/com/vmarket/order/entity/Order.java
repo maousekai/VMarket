@@ -204,6 +204,17 @@ public class Order extends BaseEntity {
 		movePayment(PaymentStatus.REFUNDED);
 	}
 
+	/**
+	 * Payment-service xác nhận đã hoàn đủ số tiền đã thu. Nếu order-service chưa kịp ghi nhận các bước
+	 * trước (event tới sai thứ tự, hoặc đơn cũ trước V15 vẫn UNPAID) thì đi lần lượt qua từng cạnh hợp
+	 * lệ của trục thanh toán thay vì nhảy thẳng.
+	 */
+	public void markFullyRefunded() {
+		if (paymentStatus == PaymentStatus.UNPAID) markPaid();
+		if (paymentStatus == PaymentStatus.PAID) markRefundPending();
+		if (paymentStatus == PaymentStatus.REFUND_PENDING) markRefunded();
+	}
+
 	private void movePayment(PaymentStatus next) {
 		if (!paymentStatus.canTransitionTo(next)) {
 			throw new IllegalOrderTransitionException(getId(), paymentStatus, next);

@@ -46,21 +46,42 @@ public class OrderPaymentLifecycle {
     }
 
     /**
-     * PaymentRefunded: payment-service đã hoàn tiền xong → REFUND_PENDING kết thúc ở REFUNDED. Sự kiện
-     * giao lại hoặc tới khi đơn không chờ hoàn (ví dụ đơn cũ trước V15 vẫn UNPAID) thì bỏ qua, không
-     * ném lỗi để message không rơi vào DLQ.
+     * PaymentRefunded: một khoản hoàn đã chuyển xong. Đơn có thể có nhiều khoản (trả hàng một phần rồi
+     * huỷ...), nên chỉ chốt REFUNDED khi payment-service báo {@code fullyRefunded=true}; không đếm hay
+     * cộng dồn theo event vì event có thể giao lại hoặc tới sai thứ tự. Event cũ không có cờ
+     * ({@code null}) không được coi là đã hoàn đủ.
      */
     @Transactional
-    public void refunded(String id) {
+    public void refunded(String id, Boolean fullyRefunded) {
+        if (!Boolean.TRUE.equals(fullyRefunded)) {
+            log.info("PaymentRefunded cho đơn {} chưa hoàn đủ (fullyRefunded={}); giữ paymentStatus", id,
+                    fullyRefunded);
+            return;
+        }
+        repository.lock(id).ifPresent(Order::markFullyRefunded);
+    }
+
+    /**
+     * LatePaymentReceived: tiền VNPay về sau khi đơn hết hạn/bị huỷ; payment-service đã tạo yêu cầu hoàn
+     * và không phát PaymentSucceeded. Chỉ cập nhật trục thanh toán (UNPAID → PAID → REFUND_PENDING),
+     * không đổi trạng thái đơn và không phát OrderStatusChanged (payment-service đã tự hoàn). Event giao
+     * lại, hoặc tới sau khi đơn đã có trạng thái thanh toán khác, thì bỏ qua.
+     */
+    @Transactional
+    public void latePayment(String id) {
         var optional = repository.lock(id);
         if (optional.isEmpty()) return;
         var order = optional.get();
-        if (order.getPaymentStatus() == PaymentStatus.REFUND_PENDING) {
-            order.markRefunded();
-        } else if (order.getPaymentStatus() != PaymentStatus.REFUNDED) {
-            log.warn("PaymentRefunded cho đơn {} đang ở paymentStatus={}; bỏ qua", id,
-                    order.getPaymentStatus());
+        if (order.getPaymentStatus() != PaymentStatus.UNPAID) return;
+        if (order.getStatus() != OrderStatus.CANCELLED
+                && order.getStatus() != OrderStatus.WAITING_PAYMENT) {
+            log.warn("LatePaymentReceived cho đơn {} đang ở {}; bỏ qua", id, order.getStatus());
+            return;
         }
+        // WAITING_PAYMENT: PaymentFailed(EXPIRED) đi cùng sẽ huỷ đơn; transitionTo không chạm
+        // REFUND_PENDING nên thứ tự hai event không quan trọng.
+        order.markPaid();
+        order.markRefundPending();
     }
 
     @Transactional

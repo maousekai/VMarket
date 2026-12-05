@@ -41,6 +41,8 @@ public final class EventType {
 	public static final String PAYMENT_FAILED = "PaymentFailed";
 	/** Payment Service phat khi hoan tien da duoc xac nhan. */
 	public static final String PAYMENT_REFUNDED = "PaymentRefunded";
+	/** Payment Service phat khi tien ve sau khi don het han/huy va da tao yeu cau hoan. */
+	public static final String LATE_PAYMENT_RECEIVED = "LatePaymentReceived";
 
 	/** Delivery Service phát khi phân công shipper. */
 	public static final String DELIVERY_ASSIGNED = "DeliveryAssigned";
