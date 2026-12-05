@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   emptyProductForm,
   formToRequest,
+  normalizePrice,
   productToForm,
   productToRequest,
   validateProductForm,
@@ -111,5 +112,17 @@ describe('product form helpers', () => {
     expect(request.name).toBe('Áo mới')
     expect(request.status).toBe('DRAFT')
     expect(request.variants[0].attributes).toEqual({ Size: 'M' })
+  })
+})
+
+describe('normalizePrice', () => {
+  it('strips thousands separators only when the whole string is consistently grouped', () => {
+    expect(normalizePrice('1.500.000')).toBe('1500000')
+    expect(normalizePrice('150,000')).toBe('150000')
+    expect(normalizePrice(' 249000 ')).toBe('249000')
+    expect(normalizePrice('1234.567')).toBe('1234.567')
+    expect(normalizePrice('1.500,000')).toBe('1.500,000')
+    expect(normalizePrice('150.5')).toBe('150.5')
+    expect(normalizePrice('-5.000')).toBe('-5.000')
   })
 })

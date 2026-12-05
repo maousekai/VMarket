@@ -255,6 +255,10 @@ describe('ShipperPage', () => {
     expect(item.queryByText('Nguyễn Văn An')).toBeNull()
     fireEvent.click(item.getAllByRole('button', { name: 'Đã trả hàng cho shop này' })[0])
     await waitFor(() => expect(confirmReturn).toHaveBeenCalledWith('a1', 'shop-1', 3))
+    // Tra xong shop cuoi (RETURN_DROPPED_OFF): chuyen da xong voi shipper, bo dem ve 0.
+    expect(await screen.findByRole('status')).toHaveTextContent('Đã trả hàng hoàn cho shop')
+    expect(screen.getByRole('button', { name: 'Đang xử lý (0)' })).toBeInTheDocument()
+    expect(screen.getByText('Chưa có chuyến nào cần giao.')).toBeInTheDocument()
   })
 
   it('requires the exact COD amount, grouped by thousands', async () => {
@@ -276,6 +280,11 @@ describe('ShipperPage', () => {
         codCollected: 150000,
       }),
     )
+    // Giao xong: bao ket qua va bo dem "Dang xu ly" khop danh sach (khong con dem chuyen da xong).
+    expect(await screen.findByRole('status')).toHaveTextContent('Đã giao thành công đơn')
+    expect(screen.getByRole('status')).toHaveTextContent('đã thu COD')
+    expect(screen.getByRole('button', { name: 'Đang xử lý (0)' })).toBeInTheDocument()
+    expect(screen.getByText('Chưa có chuyến nào cần giao.')).toBeInTheDocument()
   })
 
   it('does not send GPS from the browser until the shipper turns it on', async () => {

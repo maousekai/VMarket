@@ -247,8 +247,12 @@ describe('AdminShippersPage shippers', () => {
     fill(/Tên đăng nhập/, 'le.moi')
     fill(/Mật khẩu tạm/, 'matkhau123')
     const submit = dialog.getByRole('button', { name: 'Tạo shipper' })
-    expect(submit.disabled).toBe(true)
+    // Thieu khu phu trach: bam van duoc, bao loi ngay duoi truong do va khong goi API.
+    fireEvent.click(submit)
+    expect(dialog.getByText('Vui lòng chọn khu phụ trách.')).toBeTruthy()
+    expect(createShipper).not.toHaveBeenCalled()
     fill(/Khu phụ trách/, 'Sơn Trà')
+    expect(dialog.queryByText('Vui lòng chọn khu phụ trách.')).toBeNull()
     fireEvent.click(submit)
     expect(await dialog.findByText('Lỗi mạng')).toBeTruthy()
     fireEvent.click(submit)

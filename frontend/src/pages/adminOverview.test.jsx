@@ -93,7 +93,8 @@ describe('AdminOverviewPage', () => {
       'href',
       '/admin/shops',
     )
-    expect(screen.getByText('02')).toBeInTheDocument()
+    expect(card('Khiếu nại đang mở')).toHaveTextContent('2 vụ')
+    expect(screen.queryByText('02')).not.toBeInTheDocument()
     expect(screen.getByText('Tỉ lệ xử lý 33,3%')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '1 quá hạn 48h' })).toHaveAttribute(
       'href',

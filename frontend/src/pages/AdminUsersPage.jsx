@@ -275,7 +275,9 @@ export default function AdminUsersPage() {
             )}
             <div className="admin-users__footer">
               <span>
-                Hiển thị {from}–{to} trong số {result.totalElements} người dùng
+                {result.totalElements
+                  ? `Hiển thị ${from}–${to} trong số ${result.totalElements} người dùng`
+                  : '0 người dùng'}
               </span>
               <div className="admin-users__pager">
                 <button

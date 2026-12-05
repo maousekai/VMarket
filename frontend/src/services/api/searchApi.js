@@ -24,6 +24,9 @@ const SUGGESTION_COUNT = 8
 const IMAGE_RESULT_COUNT = 20
 // Server tu cat upload o 10 s; them bien do cho mang cham va thoi gian tinh embedding.
 const IMAGE_TIMEOUT_MS = 30_000
+// Tim theo tu khoa thuong tra loi duoi 1 s. Qua 2,5 s thi coi nhu dich vu AI khong san sang va
+// dung tim co ban ngay, thay vi de nguoi mua nhin skeleton khoang 5,5 s.
+const KEYWORD_TIMEOUT_MS = 2_500
 
 /**
  * Search tu choi moi tham so la hoac rong (400 INVALID_QUERY) nen chi gui gia tri co that.
@@ -56,7 +59,11 @@ export async function searchProducts({
     page,
     size,
   }
-  const { data } = await apiClient.get('/api/ai/search', { ...publicRequest, params })
+  const { data } = await apiClient.get('/api/ai/search', {
+    ...publicRequest,
+    params,
+    timeout: KEYWORD_TIMEOUT_MS,
+  })
   // Search chi cho xem toi ket qua thu 10.000 ((page+1)*size <= 10000).
   const maxPages = Math.floor(SEARCH_LIMITS.maxResultWindow / size)
   return {

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { useState } from 'react'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import DeliveryTrackingPanel from './DeliveryTrackingPanel'
 
@@ -52,5 +53,59 @@ describe('DeliveryTrackingPanel', () => {
       window.dispatchEvent(new Event('vmarket:notification-arrived'))
     })
     expect(await screen.findByTestId('map')).toBeTruthy()
+  })
+
+  it('re-reads the order until it catches up with a delivered trip', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    getRoute.mockResolvedValue([])
+    getDelivery.mockResolvedValue(detail('DELIVERED'))
+    // Lan doc don dau van SHIPPED (su kien chua toi Order Service), lan tiep theo moi DELIVERED.
+    const reads = ['SHIPPED', 'DELIVERED']
+    const onStatusChange = vi.fn()
+    function Harness() {
+      const [orderStatus, setOrderStatus] = useState('SHIPPED')
+      onStatusChange.mockImplementation(() => setOrderStatus(reads.shift() ?? 'DELIVERED'))
+      return (
+        <DeliveryTrackingPanel
+          orderId="o1"
+          orderStatus={orderStatus}
+          onStatusChange={onStatusChange}
+        />
+      )
+    }
+    render(<Harness />)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10)
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2100)
+    })
+    expect(onStatusChange).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4100)
+    })
+    expect(onStatusChange).toHaveBeenCalledTimes(2)
+    // Don da bat kip: khong doc lai nua.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000)
+    })
+    expect(onStatusChange).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops re-reading the order after a bounded number of attempts', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    getRoute.mockResolvedValue([])
+    getDelivery.mockResolvedValue(detail('DELIVERED'))
+    const onStatusChange = vi.fn()
+    render(
+      <DeliveryTrackingPanel orderId="o1" orderStatus="SHIPPED" onStatusChange={onStatusChange} />,
+    )
+    // React chay effect (hen gio ke tiep) khi act ket thuc: tien dong ho tung buoc.
+    for (let step = 0; step < 12; step += 1) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000)
+      })
+    }
+    expect(onStatusChange).toHaveBeenCalledTimes(4)
   })
 })

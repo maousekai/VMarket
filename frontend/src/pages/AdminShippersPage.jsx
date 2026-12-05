@@ -105,20 +105,48 @@ const emptyShipper = {
   district: '',
 }
 
+const USERNAME_PATTERN = /^[A-Za-z0-9._-]{3,50}$/
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+/** Loi theo tung truong, hien ngay khi bam "Tao shipper" (truoc day chi lam mo nut, khong noi sai o dau). */
+function validateShipperForm(form) {
+  const errors = {}
+  if (!form.name.trim()) errors.name = 'Vui lòng nhập họ tên.'
+  if (!form.phone.trim()) errors.phone = 'Vui lòng nhập số điện thoại.'
+  else if (!/^\+?\d{9,15}$/.test(form.phone.replace(/[\s.-]/g, '')))
+    errors.phone = 'Số điện thoại chỉ gồm 9–15 chữ số.'
+  if (!form.email.trim()) errors.email = 'Vui lòng nhập email.'
+  else if (!EMAIL_PATTERN.test(form.email.trim())) errors.email = 'Email chưa đúng định dạng.'
+  if (!form.username.trim()) errors.username = 'Vui lòng nhập tên đăng nhập.'
+  else if (!USERNAME_PATTERN.test(form.username.trim()))
+    errors.username = '3–50 ký tự, chỉ gồm chữ không dấu, số, dấu chấm, gạch dưới, gạch ngang.'
+  if (form.password.length < 8 || form.password.length > 32)
+    errors.password = 'Mật khẩu tạm cần 8–32 ký tự.'
+  if (!form.district) errors.district = 'Vui lòng chọn khu phụ trách.'
+  return errors
+}
+
 function CreateShipperDialog({ onClose, onCreated }) {
   const [form, setForm] = useState(emptyShipper)
   // Giu nguyen khoa khi bam lai: request dau da toi server cung khong tao trung shipper.
   const [key] = useState(newIdempotencyKey)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+  const [invalid, setInvalid] = useState({})
   const field = (name) => ({
     value: form[name],
-    error: error?.fieldErrors?.[name] || error?.fieldErrors?.[`account.${name}`],
-    onChange: (event) => setForm((previous) => ({ ...previous, [name]: event.target.value })),
+    error: invalid[name] || error?.fieldErrors?.[name] || error?.fieldErrors?.[`account.${name}`],
+    onChange: (event) => {
+      setForm((previous) => ({ ...previous, [name]: event.target.value }))
+      setInvalid((previous) => ({ ...previous, [name]: undefined }))
+    },
   })
 
   async function submit(event) {
     event.preventDefault()
+    const errors = validateShipperForm(form)
+    setInvalid(errors)
+    if (Object.keys(errors).length) return
     setBusy(true)
     setError(null)
     try {
@@ -144,14 +172,6 @@ function CreateShipperDialog({ onClose, onCreated }) {
     }
   }
 
-  const ready =
-    form.email &&
-    form.username &&
-    form.password.length >= 8 &&
-    form.name &&
-    form.phone &&
-    form.province &&
-    form.district
   return (
     <Modal
       title="Thêm shipper"
@@ -206,7 +226,7 @@ function CreateShipperDialog({ onClose, onCreated }) {
           </p>
         )}
         <div className="account-actions">
-          <button className="account-button" type="submit" disabled={busy || !ready}>
+          <button className="account-button" type="submit" disabled={busy}>
             {busy ? 'Đang tạo…' : 'Tạo shipper'}
           </button>
           <button
