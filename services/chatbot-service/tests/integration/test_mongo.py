@@ -10,6 +10,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from pymongo import DESCENDING
 
+from events import notification
 from knowledge import HashingEmbedder, KnowledgeIndex
 from main import create_app
 from manage import faq_chunks, ingest_faq
@@ -167,6 +168,24 @@ class MongoChecks(unittest.TestCase):
         self.assertTrue(created)
         self.assertNotEqual(reopened["_id"], ticket["_id"])
 
+    def test_ticket_notifications_are_written_with_the_reply_and_removed_once_sent(self):
+        self.store.ensure_indexes()
+        ticket, _ = self.store.open_ticket("alice", "e" * 32, "gặp nhân viên")
+        entry = notification("ANSWERED", "Đã báo shop.")
+        updated = self.store.reply_ticket(ticket["_id"], "admin", "Đã báo shop.", False, entry)
+        self.assertEqual([e["eventId"] for e in updated["notifications"]], [entry["eventId"]])
+        later = datetime(2030, 1, 1)
+        self.store.notification_failed(ticket["_id"], entry["eventId"], later)
+        self.assertEqual(self.store.due_notifications(datetime(2029, 1, 1)), [])
+        due = self.store.due_notifications(later)
+        self.assertEqual((len(due), due[0]["notifications"][0]["attempts"]), (1, 1))
+        self.assertEqual(due[0]["userId"], "alice")
+        closing = notification("CLOSED", None)
+        self.store.close_ticket(ticket["_id"], None, closing)
+        self.store.notification_sent(ticket["_id"], entry["eventId"])
+        self.assertEqual([e["eventId"] for e in self.store.tickets.find_one({"_id": ticket["_id"]})["notifications"]],
+                         [closing["eventId"]])
+
     def test_concurrent_hand_offs_share_one_ticket(self):
         self.store.ensure_indexes()
         start = threading.Barrier(8)
@@ -206,6 +225,7 @@ class MongoChecks(unittest.TestCase):
             "own tickets": self.store.tickets.find({"userId": "alice"}).sort("createdAt", DESCENDING),
             "all tickets": self.store.tickets.find({}).sort("createdAt", DESCENDING),
             "open ticket": self.store.tickets.find({**owned, "status": "OPEN"}),
+            "due notifications": self.store.tickets.find({"notifications.nextAt": {"$lte": datetime(2026, 10, 1)}}),
         }
         for name, cursor in queries.items():
             with self.subTest(query=name):

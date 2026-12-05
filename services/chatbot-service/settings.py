@@ -52,6 +52,8 @@ class Settings:
     rabbit_user: str = env_field("RABBITMQ_USERNAME", "")
     rabbit_password: str = env_field("RABBITMQ_PASSWORD", "")
     exchange: str = env_field("EVENT_EXCHANGE", "vmarket.events")
+    # Thong bao phieu gui loi: thu lai sau 30s, 60s, 120s... (toi da 1 gio); vong nen quet moi chu ky nay.
+    event_retry_seconds: int = env_field("CHAT_EVENT_RETRY_SECONDS", 30, int)
     unanswered_days: int = env_field("CHAT_UNANSWERED_RETENTION_DAYS", 90, int)
     internal_key: str = env_field("INTERNAL_API_KEY", "")
     llm_enabled: bool = env_field("LLM_ENABLED", True, boolean)
@@ -105,6 +107,8 @@ class Settings:
             raise ValueError("CHAT_EVENTS_ENABLED needs RABBITMQ_HOST, RABBITMQ_USERNAME and RABBITMQ_PASSWORD")
         if not 1 <= self.unanswered_days <= 3650:
             raise ValueError("CHAT_UNANSWERED_RETENTION_DAYS must be between 1 and 3650")
+        if not 5 <= self.event_retry_seconds <= 3600:
+            raise ValueError("CHAT_EVENT_RETRY_SECONDS must be between 5 and 3600")
         for value in (self.mongo_timeout, self.order_timeout, self.llm_timeout, self.embedding_timeout,
                       self.refresh_seconds):
             if not math.isfinite(value) or value <= 0:

@@ -176,7 +176,9 @@ paths:
       operationId: replyTicket
       description: >-
         ADMIN only. Adds a reply (status ANSWERED, or CLOSED when close is true) and publishes
-        SupportTicketReplied so notification-service tells the buyer.
+        SupportTicketReplied so notification-service tells the buyer. The event is stored in the
+        ticket in the same update and removed only once RabbitMQ confirms it; a failed send is retried
+        with backoff under the same eventId. `notification` says whether the buyer was told yet.
       security: [{bearerAuth: []}]
       parameters:
         - {name: ticketId, in: path, required: true, schema: {type: string}}
@@ -192,7 +194,7 @@ paths:
                 message: {type: string, minLength: 1, maxLength: 1000}
                 close: {type: boolean, default: false}
       responses:
-        '200': {description: Updated ticket, content: {application/json: {schema: {$ref: '#/components/schemas/Ticket'}}}}
+        '200': {description: Updated ticket, content: {application/json: {schema: {$ref: '#/components/schemas/AdminTicketChange'}}}}
         '401': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
@@ -207,7 +209,9 @@ paths:
       parameters:
         - {name: ticketId, in: path, required: true, schema: {type: string}}
       responses:
-        '200': {description: Closed ticket, content: {application/json: {schema: {$ref: '#/components/schemas/Ticket'}}}}
+        '200':
+          description: Closed ticket (an ADMIN also gets `notification`)
+          content: {application/json: {schema: {$ref: '#/components/schemas/AdminTicketChange'}}}
         '401': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
         '409': {$ref: '#/components/responses/Error'}
@@ -353,6 +357,18 @@ components:
         suggestions: {type: array, items: {type: string}}
         feedback: {type: [string, 'null'], enum: [up, down, null]}
         createdAt: {type: string, format: date-time}
+    AdminTicketChange:
+      allOf:
+        - $ref: '#/components/schemas/Ticket'
+        - type: object
+          properties:
+            notification:
+              type: string
+              enum: [SENT, QUEUED, DISABLED, NONE]
+              description: >-
+                SENT: RabbitMQ confirmed the SupportTicketReplied event. QUEUED: stored, will be retried.
+                DISABLED: CHAT_EVENTS_ENABLED is off, the buyer only sees it under their tickets. NONE: an
+                admin closed their own ticket. Only present for ADMIN callers.
     Ticket:
       type: object
       required: [id, status, question, conversationId, createdAt, updatedAt, closedAt, replies]

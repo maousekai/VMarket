@@ -55,6 +55,7 @@ class ChatStore:
         self.unanswered.create_index([("lastAskedAt", ASCENDING)], name="unanswered_ttl",
                                      expireAfterSeconds=self.settings.unanswered_days * 86400)
         self.messages.create_index([("feedback.rating", ASCENDING), ("feedback.at", DESCENDING)], sparse=True)
+        self.tickets.create_index([("notifications.nextAt", ASCENDING)], sparse=True)
         self.mark_duplicate_tickets()
         # At most one OPEN ticket per conversation, so concurrent hand-off requests cannot open two.
         self.tickets.create_index([("userId", ASCENDING), ("conversationId", ASCENDING)], unique=True,
@@ -232,23 +233,40 @@ class ChatStore:
             query["userId"] = user_id
         return self.tickets.find_one(query)
 
-    def reply_ticket(self, ticket_id, admin_id, message, close):
-        """Admin tra loi (va co the dong) phieu. Phieu da dong / trung thi khong sua duoc: tra ve None."""
+    def reply_ticket(self, ticket_id, admin_id, message, close, notify=None):
+        """Admin tra loi (va co the dong) phieu. Phieu da dong / trung thi khong sua duoc: tra ve None.
+
+        `notify` (muc outbox) duoc ghi trong CUNG lenh cap nhat, nen khong co luc phieu da doi ma thong
+        bao chua duoc ghi nhan.
+        """
         reply = {"by": "ADMIN", "adminId": admin_id, "message": message, "at": now()}
-        changes = {"$push": {"replies": reply}, "$set": {"updatedAt": reply["at"],
-                                                          "status": "CLOSED" if close else "ANSWERED"}}
+        push = {"replies": reply, **({"notifications": notify} if notify else {})}
+        changes = {"$push": push, "$set": {"updatedAt": reply["at"], "status": "CLOSED" if close else "ANSWERED"}}
         if close:
             changes["$set"]["closedAt"] = reply["at"]
         # ANSWERED van cho phep tra loi tiep; chi OPEN / ANSWERED moi doi duoc.
         return self.tickets.find_one_and_update({"_id": ticket_id, "status": {"$in": ["OPEN", "ANSWERED"]}}, changes,
                                                 return_document=ReturnDocument.AFTER)
 
-    def close_ticket(self, ticket_id, user_id=None):
-        """Nguoi mua (chi phieu cua minh) hoac admin dong phieu."""
+    def close_ticket(self, ticket_id, user_id=None, notify=None):
+        """Nguoi mua (chi phieu cua minh) hoac admin dong phieu; `notify` nhu reply_ticket."""
         query = {"_id": ticket_id, "status": {"$in": ["OPEN", "ANSWERED"]}}
         if user_id is not None:
             query["userId"] = user_id
         moment = now()
-        return self.tickets.find_one_and_update(query, {"$set": {"status": "CLOSED", "closedAt": moment,
-                                                                 "updatedAt": moment}},
-                                                return_document=ReturnDocument.AFTER)
+        changes = {"$set": {"status": "CLOSED", "closedAt": moment, "updatedAt": moment}}
+        if notify:
+            changes["$push"] = {"notifications": notify}
+        return self.tickets.find_one_and_update(query, changes, return_document=ReturnDocument.AFTER)
+
+    # ---- Outbox thong bao phieu ho tro ----
+    def due_notifications(self, moment, limit=50):
+        return list(self.tickets.find({"notifications.nextAt": {"$lte": moment}},
+                                      {"userId": 1, "conversationId": 1, "notifications": 1}).limit(limit))
+
+    def notification_sent(self, ticket_id, event_id):
+        self.tickets.update_one({"_id": ticket_id}, {"$pull": {"notifications": {"eventId": event_id}}})
+
+    def notification_failed(self, ticket_id, event_id, next_at):
+        self.tickets.update_one({"_id": ticket_id, "notifications.eventId": event_id},
+                                {"$inc": {"notifications.$.attempts": 1}, "$set": {"notifications.$.nextAt": next_at}})

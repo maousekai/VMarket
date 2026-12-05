@@ -1,3 +1,4 @@
+from copy import deepcopy
 import json
 import tempfile
 import time
@@ -171,21 +172,38 @@ class MemoryStore:
     def ticket(self, ticket_id, user_id=None):
         return next((t for t in self.tickets if t["_id"] == ticket_id and user_id in (None, t["userId"])), None)
 
-    def reply_ticket(self, ticket_id, admin_id, message, close):
+    def reply_ticket(self, ticket_id, admin_id, message, close, notify=None):
         found = self.ticket(ticket_id)
         if not found or found["status"] not in ("OPEN", "ANSWERED"):
             return None
         moment = now()
         found.setdefault("replies", []).append({"by": "ADMIN", "adminId": admin_id, "message": message, "at": moment})
         found.update(status="CLOSED" if close else "ANSWERED", updatedAt=moment, **({"closedAt": moment} if close else {}))
-        return found
+        if notify:
+            found.setdefault("notifications", []).append(dict(notify))
+        return deepcopy(found)
 
-    def close_ticket(self, ticket_id, user_id=None):
+    def close_ticket(self, ticket_id, user_id=None, notify=None):
         found = self.ticket(ticket_id, user_id)
         if not found or found["status"] not in ("OPEN", "ANSWERED"):
             return None
         found.update(status="CLOSED", closedAt=now(), updatedAt=now())
-        return found
+        if notify:
+            found.setdefault("notifications", []).append(dict(notify))
+        return deepcopy(found)
+
+    def due_notifications(self, moment, limit=50):
+        self.check()
+        return [deepcopy(t) for t in self.tickets if any(e["nextAt"] <= moment for e in t.get("notifications", []))][:limit]
+
+    def notification_sent(self, ticket_id, event_id):
+        found = self.ticket(ticket_id)
+        found["notifications"] = [e for e in found.get("notifications", []) if e["eventId"] != event_id]
+
+    def notification_failed(self, ticket_id, event_id, next_at):
+        for entry in self.ticket(ticket_id).get("notifications", []):
+            if entry["eventId"] == event_id:
+                entry.update(attempts=entry["attempts"] + 1, nextAt=next_at)
 
 
 def order(order_id=ORDER, status="SHIPPED"):

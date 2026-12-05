@@ -11,7 +11,7 @@ from starlette.exceptions import HTTPException
 from auth import identify, require
 from chat import ChatService, unavailable
 from diagnostics import log_failure
-from events import SUPPORT_TICKET_REPLIED, EventPublisher
+from events import EventPublisher, TicketNotifier, notification
 from knowledge import KnowledgeIndex, create_embedder
 from llm import Answerer
 from manage import ingest_faq
@@ -61,6 +61,15 @@ def create_app(settings=None, store=None, embedder=None, answerer=None, orders=N
 
     index = KnowledgeIndex(store, embedder, settings, prepare)
     service = ChatService(settings, store, index, answerer, orders)
+    notifier = TicketNotifier(store, publisher, settings.event_retry_seconds)
+
+    async def retry_notifications():
+        while True:
+            await asyncio.sleep(settings.event_retry_seconds)
+            try:
+                await asyncio.to_thread(notifier.retry_due)
+            except Exception as error:
+                log_failure("chat_event_retry_failed", error)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -69,7 +78,10 @@ def create_app(settings=None, store=None, embedder=None, answerer=None, orders=N
             await asyncio.to_thread(index.current)
         except Exception as error:
             log_failure("chat_startup_degraded", error)
+        retry = asyncio.create_task(retry_notifications()) if settings.events_enabled else None
         yield
+        if retry:
+            retry.cancel()
         await answerer.client.aclose()
         await orders.client.aclose()
         embedder.close()
@@ -77,6 +89,7 @@ def create_app(settings=None, store=None, embedder=None, answerer=None, orders=N
 
     app = FastAPI(title="VMarket AI Chatbot", version="1.0.0", lifespan=lifespan)
     app.state.index = index
+    app.state.notifier = notifier
     app.add_middleware(CORSMiddleware, allow_origins=[s.strip() for s in settings.cors.split(",") if s.strip()],
                        allow_credentials=True, allow_methods=["GET", "POST"],
                        allow_headers=["Content-Type", "Authorization"])
@@ -139,6 +152,17 @@ def create_app(settings=None, store=None, embedder=None, answerer=None, orders=N
         found = await owned(store.list_tickets, None if user.admin else user.user_id, 100, status)
         return {"tickets": [public_ticket(t, user.admin) for t in found]}
 
+    async def notify_buyer(ticket):
+        """Gui ngay thong bao vua ghi vao outbox. "SENT": broker da xac nhan; "QUEUED": da luu, se gui lai;
+        "DISABLED": CHAT_EVENTS_ENABLED tat nen khong bao nguoi mua (chi thay trong muc Phieu ho tro)."""
+        if not publisher.enabled:
+            return "DISABLED"
+        try:
+            return await asyncio.to_thread(notifier.deliver, ticket) or "SENT"
+        except Exception as error:
+            log_failure("chat_event_failed", error)
+            return "QUEUED"
+
     async def visible_ticket(user, ticket_id):
         """Phieu cua chinh nguoi hoi (ADMIN: moi phieu); phieu nguoi khac giong nhu khong ton tai."""
         found = None
@@ -160,28 +184,29 @@ def create_app(settings=None, store=None, embedder=None, answerer=None, orders=N
         if not user.admin:
             raise ChatError(403, "FORBIDDEN", "Chỉ quản trị viên được trả lời phiếu hỗ trợ")
         await visible_ticket(user, ticket_id)
-        updated = await owned(store.reply_ticket, ticket_id, user.user_id, body.message, body.close)
+        notify = notification("CLOSED" if body.close else "ANSWERED", body.message[:300]) if publisher.enabled else None
+        updated = await owned(store.reply_ticket, ticket_id, user.user_id, body.message, body.close, notify)
         if not updated:
             raise ChatError(409, "TICKET_CLOSED", "Phiếu hỗ trợ đã đóng")
-        await asyncio.to_thread(publisher.publish, SUPPORT_TICKET_REPLIED, {
-            "ticketId": updated["_id"], "userId": updated["userId"], "conversationId": updated.get("conversationId"),
-            "status": updated["status"], "message": body.message[:300]})
-        return public_ticket(updated, True)
+        return {**public_ticket(updated, True), "notification": await notify_buyer(updated)}
 
     @app.post(BASE + "/tickets/{ticket_id}/close")
     async def close_ticket(request: Request, ticket_id: str):
         """Nguoi mua dong phieu cua minh khi da duoc giai quyet; ADMIN dong bat ky phieu nao."""
         user = require(identity(request))
-        await visible_ticket(user, ticket_id)
-        updated = await owned(store.close_ticket, ticket_id, None if user.admin else user.user_id)
+        found = await visible_ticket(user, ticket_id)
+        # Admin dong phieu cua nguoi khac: bao nguoi mua nhu khi tra loi kem close=true.
+        notify = (notification("CLOSED", None)
+                  if publisher.enabled and user.admin and found["userId"] != user.user_id else None)
+        updated = await owned(store.close_ticket, ticket_id, None if user.admin else user.user_id, notify)
         if not updated:
             raise ChatError(409, "TICKET_CLOSED", "Phiếu hỗ trợ đã đóng")
-        if user.admin and updated["userId"] != user.user_id:
-            # Admin dong phieu: bao nguoi mua nhu khi tra loi kem close=true.
-            await asyncio.to_thread(publisher.publish, SUPPORT_TICKET_REPLIED, {
-                "ticketId": updated["_id"], "userId": updated["userId"],
-                "conversationId": updated.get("conversationId"), "status": "CLOSED", "message": None})
-        return public_ticket(updated, user.admin)
+        result = public_ticket(updated, user.admin)
+        if user.admin:
+            # NONE: admin dong phieu cua chinh minh, khong co ai can bao.
+            result["notification"] = (await notify_buyer(updated) if notify
+                                      else "NONE" if publisher.enabled else "DISABLED")
+        return result
 
     @app.post(BASE + "/messages/{message_id}/feedback")
     async def feedback(request: Request, message_id: str, body: FeedbackRequest):

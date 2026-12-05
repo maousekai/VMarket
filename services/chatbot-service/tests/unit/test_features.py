@@ -6,6 +6,7 @@ import httpx
 import jwt
 
 from products import product_query
+from schemas import now
 from test_chatbot import ALICE, BOB, BASE, ORDER, SECRET, Harness, bearer, order
 
 PRODUCTS = {
@@ -323,6 +324,42 @@ class SupportTickets(unittest.TestCase):
         self.assertEqual(h.events.sent[0][1], {"ticketId": second, "userId": ALICE, "status": "CLOSED",
                                                "conversationId": h.events.sent[0][1]["conversationId"],
                                                "message": None})
+
+
+    def test_a_notification_the_broker_did_not_confirm_is_kept_and_sent_again_once(self):
+        h = Features()
+        ticket = self.open(h)
+        h.events.failing = True
+        reply = h.client.post(f"{BASE}/tickets/{ticket}/replies", headers=ADMIN, json={"message": "Đã báo shop."})
+        self.assertEqual((reply.status_code, reply.json()["status"], reply.json()["notification"]),
+                         (200, "ANSWERED", "QUEUED"))
+        self.assertNotIn("notifications", reply.json())
+        stored = h.store.ticket(ticket)["notifications"]
+        self.assertEqual((len(stored), stored[0]["attempts"]), (1, 1))
+        self.assertGreater(stored[0]["nextAt"], now())
+        notifier = h.app.state.notifier
+        h.events.failing = False
+        self.assertEqual(notifier.retry_due(), 0, "chưa tới lượt thử lại (backoff)")
+        stored[0]["nextAt"] = now()
+        self.assertEqual(notifier.retry_due(), 1)
+        self.assertEqual(h.events.ids, [stored[0]["eventId"]], "cùng eventId để notification-service khử trùng")
+        self.assertEqual(h.events.sent[0][1]["message"], "Đã báo shop.")
+        self.assertEqual(h.store.ticket(ticket)["notifications"], [])
+        self.assertEqual(notifier.retry_due(), 0)
+        self.assertEqual(len(h.events.sent), 1)
+
+    def test_reply_says_whether_the_buyer_was_notified(self):
+        h = Features()
+        ticket = self.open(h)
+        sent = h.client.post(f"{BASE}/tickets/{ticket}/replies", headers=ADMIN, json={"message": "Xong."}).json()
+        self.assertEqual(sent["notification"], "SENT")
+        self.assertEqual(h.store.ticket(ticket)["notifications"], [])
+        h.events.enabled = False
+        second = self.open(h)
+        disabled = h.client.post(f"{BASE}/tickets/{second}/close", headers=ADMIN).json()
+        self.assertEqual(disabled["notification"], "DISABLED")
+        self.assertNotIn("notifications", h.store.ticket(second))
+        self.assertEqual(len(h.events.sent), 1)
 
 
 class Feedback(unittest.TestCase):

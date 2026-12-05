@@ -101,7 +101,7 @@ describe('Admin support page', () => {
     listConversationMessages.mockResolvedValue({
       messages: [{ id: 'm1', role: 'user', content: 'Hàng giao thiếu' }],
     })
-    replyTicket.mockResolvedValue(ticket({ status: 'ANSWERED' }))
+    replyTicket.mockResolvedValue({ ...ticket({ status: 'ANSWERED' }), notification: 'SENT' })
     renderAt('/admin/support', <AdminSupportPage />)
     expect(listMyTickets).toHaveBeenCalledWith({ status: 'OPEN' })
     fireEvent.click(await screen.findByRole('button', { name: 'Trả lời' }))
@@ -119,6 +119,21 @@ describe('Admin support page', () => {
       }),
     )
     expect(await screen.findByText(/Người mua đã được thông báo/)).toBeInTheDocument()
+  })
+
+  it('does not claim the buyer was notified when the notification is only queued', async () => {
+    listMyTickets.mockResolvedValue([ticket({ userId: 'u1' })])
+    listConversationMessages.mockResolvedValue({ messages: [] })
+    replyTicket.mockResolvedValue({ ...ticket({ status: 'ANSWERED' }), notification: 'QUEUED' })
+    renderAt('/admin/support', <AdminSupportPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Trả lời' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('Trả lời người mua'), {
+      target: { value: 'Đã báo shop.' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Gửi trả lời' }))
+    expect(await screen.findByText(/hệ thống sẽ tự gửi lại/)).toBeInTheDocument()
+    expect(screen.queryByText(/Người mua đã được thông báo/)).not.toBeInTheDocument()
   })
 
   it('shows unanswered questions and disliked answers', async () => {

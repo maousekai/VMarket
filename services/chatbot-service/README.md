@@ -93,9 +93,14 @@ Cả ba được lưu cùng lịch sử. Đơn và sản phẩm vừa hiện đ�
 - Mỗi trả lời, và việc admin đóng phiếu, phát `SupportTicketReplied` lên Event Bus (`CHAT_EVENTS_ENABLED=true`,
   bắt buộc `RABBITMQ_USERNAME` / `RABBITMQ_PASSWORD`). notification-service báo người mua (in-app, push, email)
   theo nhóm "Hỗ trợ khách hàng". Người mua tự đóng phiếu thì không báo.
-- Sự kiện được gửi trực tiếp, mỗi lần một kết nối, **không qua outbox**: nếu RabbitMQ lỗi đúng lúc đó thì chỉ
-  ghi log `chat_event_failed`, người mua không nhận thông báo (trả lời vẫn được lưu và hiện trong mục Phiếu
-  hỗ trợ). Lưu lượng trả lời phiếu thấp nên chấp nhận được; cần đảm bảo giao thì phải thêm outbox.
+- Outbox nằm ngay trong phiếu: cùng lệnh cập nhật ghi trả lời/đóng phiếu thêm một mục `notifications`,
+  nên không có lúc phiếu đã đổi mà thông báo chưa được ghi nhận. Service gửi ngay với publisher confirm
+  và chỉ xóa mục khi RabbitMQ xác nhận. Gửi lỗi thì giữ lại và một vòng nền thử lại sau 30 s, 60 s,
+  120 s... (tối đa 1 giờ; chu kỳ `CHAT_EVENT_RETRY_SECONDS`). `eventId` giữ nguyên qua mọi lần thử, và
+  notification-service khử trùng theo `eventId`, nên gửi lại không tạo thông báo thứ hai.
+- Response trả lời/đóng phiếu của admin có `notification`: `SENT` (broker đã xác nhận), `QUEUED` (đã lưu,
+  sẽ gửi lại), `DISABLED` (`CHAT_EVENTS_ENABLED=false`, người mua chỉ thấy trong mục Phiếu hỗ trợ), `NONE`
+  (admin đóng phiếu của chính mình). Trang admin hiện đúng trạng thái này, không mặc định là đã báo.
 - 👍/👎: `POST /messages/{id}/feedback` (chỉ chủ hội thoại). Admin xem `GET /admin/insights`: tổng đánh
   giá, câu hỏi bị từ chối nhiều nhất, câu trả lời bị chấm 👎 kèm góp ý. Trang web admin "Hỗ trợ & Trợ lý AI".
   Lượt tra cứu đơn, hủy đơn và chuyển hỗ trợ bị chấm 👎 chỉ được đếm (`feedback.downPersonal`), không

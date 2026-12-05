@@ -27,6 +27,19 @@ const TABS = [
 const REPLY_MAX = 1000
 
 /** Tra loi phieu: doc lai doan chat da tao phieu (chi doc), gui tra loi, co the dong luon. */
+/**
+ * Trang thai thong bao nguoi mua do chatbot-service tra ve. Luu phieu thanh cong khong co nghia la
+ * nguoi mua da duoc bao: QUEUED = broker chua xac nhan, service se tu gui lai.
+ */
+function notificationText(notification) {
+  if (notification === 'SENT') return ' Người mua đã được thông báo.'
+  if (notification === 'QUEUED')
+    return ' Chưa gửi được thông báo cho người mua, hệ thống sẽ tự gửi lại.'
+  if (notification === 'DISABLED')
+    return ' Thông báo đang tắt: người mua chỉ thấy trả lời trong mục Phiếu hỗ trợ.'
+  return ''
+}
+
 function ReplyDialog({ ticket, onClose, onDone }) {
   const [message, setMessage] = useState('')
   const [close, setClose] = useState(false)
@@ -215,8 +228,8 @@ export default function AdminSupportPage() {
   async function close(ticket) {
     setNotice('')
     try {
-      await closeTicket(ticket.id)
-      setNotice(`Đã đóng phiếu #${ticket.id}.`)
+      const closed = await closeTicket(ticket.id)
+      setNotice(`Đã đóng phiếu #${ticket.id}.${notificationText(closed?.notification)}`)
       setReload((value) => value + 1)
     } catch (failure) {
       setNotice(getApiError(failure).message)
@@ -314,7 +327,7 @@ export default function AdminSupportPage() {
           onClose={() => setReplying(null)}
           onDone={(ticket, what) => {
             setReplying(null)
-            setNotice(`Phiếu #${ticket.id} ${what}. Người mua đã được thông báo.`)
+            setNotice(`Phiếu #${ticket.id} ${what}.${notificationText(ticket.notification)}`)
             setReload((value) => value + 1)
           }}
         />
