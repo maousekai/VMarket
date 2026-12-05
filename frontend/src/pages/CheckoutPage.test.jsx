@@ -82,6 +82,7 @@ function CartStub() {
   return (
     <>
       <p>Trang giỏ hàng</p>
+      {state?.message && <p>{state.message}</p>}
       <p data-testid="cart-validation">
         {(state?.validation?.issues || []).map((issue) => issue.type).join(',')}
       </p>
@@ -200,7 +201,24 @@ describe('CheckoutPage', () => {
       '/profile/orders',
     )
     expect(screen.queryByRole('button', { name: 'Đặt hàng' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('radio', { name: /VNPay/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /VNPay/ })).toBeChecked()
+    expect(screen.getByRole('radio', { name: /Thanh toán khi nhận hàng/ })).toBeDisabled()
+  })
+
+  it('returns to the refreshed cart for a new selection when a selected line disappears', async () => {
+    const message = 'Giỏ hàng đã thay đổi. Vui lòng chọn lại sản phẩm trước khi đặt hàng.'
+    checkoutOrders.mockRejectedValueOnce({
+      response: { status: 409, data: { error: { code: 'CART_CHANGED', message } } },
+    })
+    renderCheckout()
+    await screen.findByRole('radio', { name: /Bình/ })
+    fireEvent.click(screen.getByRole('button', { name: 'Đặt hàng' }))
+
+    expect(await screen.findByText(message)).toBeInTheDocument()
+    expect(screen.getByText('Trang giỏ hàng')).toBeInTheDocument()
+    expect(cart.refresh).toHaveBeenCalledOnce()
+    expect(sessionStorage.getItem('vmarket.checkoutLines')).toBeNull()
+    expect(checkoutOrders).toHaveBeenCalledOnce()
   })
 
   it('preselects the default address and lists only the selected items', async () => {

@@ -29,7 +29,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -182,88 +184,101 @@ public class OrderService {
         List<CartItemView> cartItems =
                 cart.groups().stream().flatMap(group -> group.items().stream()).toList();
 
-        List<CartItemView> chosen = cartItems;
-        if (request.items() != null && !request.items().isEmpty()) {
-            Set<String> wanted =
-                    request.items().stream()
-                            .map(item -> lineKey(item.productId(), item.variantId()))
-                            .collect(Collectors.toSet());
-            chosen =
-                    cartItems.stream()
-                            .filter(item -> wanted.contains(lineKey(item.productId(), item.variantId())))
-                            .toList();
+        Set<String> wanted = request.items() == null ? Set.of() : request.items().stream()
+                .map(item -> lineKey(item.productId(), item.variantId()))
+                .collect(Collectors.toSet());
+        Map<String, OrderResponse> orders = new LinkedHashMap<>();
+        Map<String, OrderResponse> previousByKey = new HashMap<>();
+        for (Order previous : orderRepository.findCheckoutOrders(userId, checkoutKey)) {
+            OrderResponse response = OrderResponse.from(previous);
+            orders.put(response.id(), response);
+            previousByKey.put(previous.getIdempotencyKey(), response);
         }
 
+        Set<String> orderedLines = orderedLineKeys(orders.values());
         Map<String, List<CartItemView>> byShop = new LinkedHashMap<>();
-        for (CartItemView item : chosen) {
+        for (CartItemView item : cartItems) {
+            String line = lineKey(item.productId(), item.variantId());
+            if (!wanted.isEmpty() && !wanted.contains(line)) continue;
+            // Dòng đã nằm trong đơn cũ không được đặt thêm nếu nó đã chuyển sang shop khác.
+            if (orderedLines.contains(line) && !previousByKey.containsKey(shopKey(checkoutKey, item.shopId()))) {
+                continue;
+            }
             byShop.computeIfAbsent(item.shopId(), ignored -> new ArrayList<>()).add(item);
         }
-        // Đơn đã tạo bằng khoá này ở lần gửi trước (dòng giỏ của chúng đã bị xoá nên không còn
-        // trong byShop). Luôn trả lại cùng đơn mới để trang kết quả / hàng đợi thanh toán đủ đơn.
-        List<OrderResponse> previous =
-                checkoutKey == null
-                        ? List.of()
-                        : orderRepository
-                                .findByUserIdAndIdempotencyKeyStartingWith(userId, checkoutKey + ":")
-                                .stream()
-                                .sorted(Comparator.comparing(Order::getCreatedAt,
-                                        Comparator.nullsLast(Comparator.naturalOrder())))
-                                .map(OrderResponse::from)
-                                .toList();
-        if (byShop.isEmpty() && previous.isEmpty()) {
+
+        List<CartItemView> toCreate = new ArrayList<>();
+        for (Map.Entry<String, List<CartItemView>> group : byShop.entrySet()) {
+            if (!previousByKey.containsKey(shopKey(checkoutKey, group.getKey()))) {
+                toCreate.addAll(group.getValue());
+            }
+        }
+        Set<String> coveredLines = new HashSet<>(orderedLines);
+        toCreate.forEach(item -> coveredLines.add(lineKey(item.productId(), item.variantId())));
+        requireSelectedLines(wanted, coveredLines, !orders.isEmpty());
+        if (byShop.isEmpty() && orders.isEmpty()) {
             throw ApiException.badRequest(
                     "CART_EMPTY", "Không có sản phẩm nào được chọn trong giỏ để đặt hàng");
         }
 
-        // Định giá lại MỌI dòng của các đơn sắp tạo trước khi tạo đơn nào (PBL6-48): lệch giá ở
-        // một gian hàng thì không gian hàng nào được tạo đơn.
-        Map<String, Optional<Order>> existingByShop = new LinkedHashMap<>();
-        List<CartItemView> toCreate = new ArrayList<>();
-        for (Map.Entry<String, List<CartItemView>> group : byShop.entrySet()) {
-            String key = shopKey(checkoutKey, group.getKey());
-            Optional<Order> existing =
-                    key == null ? Optional.empty() : orderRepository.findByUserIdAndIdempotencyKey(userId, key);
-            existingByShop.put(group.getKey(), existing);
-            if (existing.isEmpty()) {
-                toCreate.addAll(group.getValue());
-            }
-        }
         if ("VNPAY".equals(request.paymentMethod()) && !toCreate.isEmpty()) {
             try {
                 paymentServiceClient.requireVnpayEnabled(bearerToken);
             } catch (ApiException failure) {
-                if (previous.isEmpty()) throw failure;
+                List<OrderResponse> committed = orderCreator.reconcileUnavailableCheckout(userId, checkoutKey)
+                        .stream().map(OrderResponse::from).toList();
+                if (committed.isEmpty()) throw failure;
+                Set<String> committedLines = orderedLineKeys(committed);
+                if (committedLines.containsAll(coveredLines)) return committed;
                 throw ApiException.unavailable(
                         "VNPAY_CHECKOUT_PARTIALLY_CREATED",
                         "VNPay hiện không khả dụng. Một số đơn đã được tạo. Vui lòng kiểm tra các đơn đó trước khi đặt lại.");
             }
         }
+        // Định giá lại toàn bộ các dòng sắp tạo, trước khi commit bất kỳ đơn nào.
         Map<String, CartItemView> priced = orderPricing.reprice(toCreate);
 
-        Map<String, OrderResponse> orders = new LinkedHashMap<>();
-        previous.forEach(order -> orders.put(order.id(), order));
         for (Map.Entry<String, List<CartItemView>> group : byShop.entrySet()) {
             String key = shopKey(checkoutKey, group.getKey());
-            Optional<Order> existing = existingByShop.get(group.getKey());
-            OrderResponse response;
-            if (existing.isPresent()) {
-                response = OrderResponse.from(existing.get());
-            } else {
+            OrderResponse response = previousByKey.get(key);
+            if (response == null) {
                 try {
                     response =
-                            orderCreator.createOrderInTransaction(
-                                    userId, address, OrderPricing.apply(group.getValue(), priced), key,
+                            orderCreator.createCheckoutOrderInTransaction(
+                                    userId, address, OrderPricing.apply(group.getValue(), priced),
+                                    checkoutKey, group.getKey(),
                                     request.toPlaceOrder());
                 } catch (DataIntegrityViolationException ex) {
                     response = recoverIdempotentOrderOrThrow(userId, key, ex);
                 }
             }
             if ("COD".equals(response.paymentMethod())) {
-                removeCheckoutItemsFromCart(userId, response.id(), group.getValue());
+                Set<String> purchased = orderedLineKeys(List.of(response));
+                List<CartItemView> purchasedInCart = group.getValue().stream()
+                        .filter(item -> purchased.contains(lineKey(item.productId(), item.variantId())))
+                        .toList();
+                if (!purchasedInCart.isEmpty()) removeCheckoutItemsFromCart(userId, response.id(), purchasedInCart);
             }
             orders.put(response.id(), response);
         }
+        requireSelectedLines(wanted, orderedLineKeys(orders.values()), !orders.isEmpty());
         return List.copyOf(orders.values());
+    }
+
+    private static Set<String> orderedLineKeys(Collection<OrderResponse> orders) {
+        return orders.stream().flatMap(order -> order.items().stream())
+                .map(item -> lineKey(item.productId(), item.variantId()))
+                .collect(Collectors.toSet());
+    }
+
+    private static void requireSelectedLines(Set<String> wanted, Set<String> covered, boolean hasOrders) {
+        if (covered.containsAll(wanted)) return;
+        if (hasOrders) {
+            throw ApiException.conflict("CHECKOUT_PARTIALLY_CREATED",
+                    "Giỏ hàng đã thay đổi và một số đơn đã được tạo. Vui lòng kiểm tra đơn hàng trước khi đặt lại.");
+        }
+        throw ApiException.conflict("CART_CHANGED",
+                "Giỏ hàng đã thay đổi. Vui lòng chọn lại sản phẩm trước khi đặt hàng.");
     }
 
     private static String lineKey(String productId, String variantId) {

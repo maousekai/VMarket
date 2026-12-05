@@ -44,7 +44,7 @@ class FlywayMigrationTest {
 		assertThat(migrations.pending()).isEmpty();
 		assertThat(migrations.applied())
 				.extracting(migration -> migration.getVersion().getVersion())
-				.contains("17");
+				.containsSubsequence("17", "18");
 	}
 
 	@Test

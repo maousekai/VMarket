@@ -184,6 +184,12 @@ export default function CheckoutPage() {
       })
     } catch (failure) {
       const apiError = getApiError(failure)
+      if (apiError.code === 'CART_CHANGED') {
+        clearCheckoutLines()
+        await cart.refresh().catch(() => {})
+        navigate('/cart', { replace: true, state: { message: apiError.message } })
+        return
+      }
       if (apiError.code === 'PRICE_CHANGED' || apiError.code === 'PRODUCT_UNAVAILABLE') {
         // Gia/san pham doi giua luc kiem tra va luc dat (PBL6-48): /validate cap nhat gio sang
         // gia moi, nguoi mua xem lai trong gio roi dat lai.
@@ -203,8 +209,10 @@ export default function CheckoutPage() {
         })
         return
       }
-      const partiallyCreated = apiError.code === 'VNPAY_CHECKOUT_PARTIALLY_CREATED'
-      if (apiError.code === 'VNPAY_UNAVAILABLE' || partiallyCreated) {
+      const partiallyCreated =
+        apiError.code === 'VNPAY_CHECKOUT_PARTIALLY_CREATED' ||
+        apiError.code === 'CHECKOUT_PARTIALLY_CREATED'
+      if (apiError.code === 'VNPAY_UNAVAILABLE') {
         setVnpayEnabled(false)
         setMethod(PAYMENT_METHOD.cod)
       }
@@ -322,6 +330,7 @@ export default function CheckoutPage() {
                     name="payment"
                     value={value}
                     checked={method === value}
+                    disabled={reviewOrders || Boolean(submitting)}
                     onChange={() => setMethod(value)}
                   />
                   <span>

@@ -265,6 +265,22 @@ describe('checkout', () => {
     expect(checkoutOrders).toHaveBeenCalledTimes(1)
   })
 
+  it('reloads the cart and waits for a new confirmation when a selected item disappears', async () => {
+    setCheckout({ addressId: 'addr-1', paymentMethod: 'COD' })
+    const message = 'Giỏ hàng đã thay đổi. Vui lòng chọn lại sản phẩm trước khi đặt hàng.'
+    checkoutOrders.mockRejectedValueOnce({
+      response: { status: 409, data: { error: { code: 'CART_CHANGED', message } } },
+    })
+    await render(<CheckoutScreen />)
+    getCart.mockResolvedValueOnce({ ...cart, groups: [cart.groups[0]] })
+    await fireEvent.press(await screen.findByText('Đặt 2 đơn COD'))
+
+    expect(await screen.findByText(message)).toBeTruthy()
+    expect(screen.getByText('Đặt 1 đơn COD')).toBeTruthy()
+    expect(checkoutOrders).toHaveBeenCalledTimes(1)
+    expect(router.replace).not.toHaveBeenCalled()
+  })
+
   it('places one COD order per shop and opens the success screen', async () => {
     setCheckout({ addressId: 'addr-1', paymentMethod: 'COD' })
     checkoutOrders.mockResolvedValue([{ id: 'o1' }, { id: 'o2' }])

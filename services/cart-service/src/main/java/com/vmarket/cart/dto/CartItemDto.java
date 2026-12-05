@@ -13,7 +13,7 @@ import java.time.Instant;
  * @param unitPrice đơn giá snapshot tại thời điểm thêm vào giỏ
  * @param lineTotal tổng tiền dòng = unitPrice * quantity
  * @param addedAt   thời điểm thêm vào giỏ
- * @param updatedAt thời điểm người mua thêm hoặc sửa dòng gần nhất, có thể null với dữ liệu cũ
+ * @param updatedAt phiên bản dòng, có thể null trong giỏ hiển thị với dữ liệu cũ
  */
 public record CartItemDto(
 		String productId,

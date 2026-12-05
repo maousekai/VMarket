@@ -90,12 +90,22 @@ export default function CheckoutScreen() {
         })
     } catch (failure) {
       const apiError = getApiError(failure)
+      if (apiError.code === 'CART_CHANGED') {
+        attempt.current = null
+        setState((previous) => ({ ...previous, loading: true, cart: null }))
+        await load()
+      }
       if (apiError.code === 'VNPAY_UNAVAILABLE') {
         attempt.current = null
         setVnpayEnabled(false)
         setCheckout({ paymentMethod: PAYMENT_METHOD.cod })
       }
-      if (apiError.code === 'VNPAY_CHECKOUT_PARTIALLY_CREATED') setReviewOrders(true)
+      if (
+        apiError.code === 'VNPAY_CHECKOUT_PARTIALLY_CREATED' ||
+        apiError.code === 'CHECKOUT_PARTIALLY_CREATED'
+      ) {
+        setReviewOrders(true)
+      }
       setError(apiError.message)
     } finally {
       setPlacing(false)

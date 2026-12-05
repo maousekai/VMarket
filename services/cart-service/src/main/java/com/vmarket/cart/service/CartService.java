@@ -91,6 +91,16 @@ public class CartService {
 		return toResponse(userId, items(userId));
 	}
 
+	/** Gắn phiên bản cho dữ liệu Redis cũ trước khi Order chụp snapshot. */
+	public CartResponse getCartForCheckout(String userId) {
+		List<StoredItem> versioned = items(userId).stream()
+				.map(item -> item.updatedAt() != null ? item : new StoredItem(
+						item.productId(), item.variantId(), item.shopId(), item.quantity(),
+						item.unitPrice(), item.addedAt(), checkoutVersion(item)))
+				.toList();
+		return toResponse(userId, versioned);
+	}
+
 	/**
 	 * Thêm một item vào giỏ. Nếu đã có cùng {@code productId + variantId} thì
 	 * cộng dồn số lượng và cập nhật giá snapshot theo giá hiện tại.
@@ -293,8 +303,8 @@ public class CartService {
 		try {
 			List<StoredItem> items = load(userId).items();
 			List<StoredItem> remaining = items.stream()
-					.filter(item -> item.updatedAt() == null || !purchased.contains(new CartItemsPurchased.Item(
-							item.productId(), item.variantId(), item.updatedAt().toString())))
+					.filter(item -> !purchased.contains(new CartItemsPurchased.Item(
+							item.productId(), item.variantId(), checkoutVersion(item).toString())))
 					.toList();
 			if (remaining.size() != items.size()) {
 				save(userId, new CartDocument(remaining));
@@ -379,6 +389,12 @@ public class CartService {
 
 	private static String normalizeVariant(String variantId) {
 		return (variantId == null || variantId.isBlank()) ? null : variantId;
+	}
+
+	/** Các lần đọc cùng dòng cũ cho cùng phiên bản. Thao tác thêm/sửa luôn ghi updatedAt mới. */
+	private static Instant checkoutVersion(StoredItem item) {
+		if (item.updatedAt() != null) return item.updatedAt();
+		return item.addedAt() == null ? Instant.EPOCH : item.addedAt();
 	}
 
 	private static StoredItem findItem(List<StoredItem> items, String productId, String variantId) {

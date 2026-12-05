@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -25,10 +26,13 @@ import com.vmarket.order.client.ProductServiceClient;
 import com.vmarket.order.service.OrderService;
 import com.vmarket.order.client.UserServiceClient;
 import com.vmarket.order.config.OrderJwtProperties;
+import com.vmarket.order.dto.PlaceOrderRequest;
 import com.vmarket.order.entity.Order;
 import com.vmarket.order.entity.OrderStatus;
 import com.vmarket.order.event.OutboxRepository;
+import com.vmarket.order.repository.CheckoutAttemptRepository;
 import com.vmarket.order.repository.OrderRepository;
+import com.vmarket.order.service.OrderCreator;
 import com.vmarket.order.service.OrderPaymentLifecycle;
 
 import org.junit.jupiter.api.AfterEach;
@@ -47,6 +51,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Kiểm tra API đơn hàng qua MockMvc với token JWT thật: token hợp lệ thì nhận dữ liệu; thiếu/sai
@@ -69,6 +77,10 @@ class OrderApiTest {
     @Autowired private MockMvc mockMvc;
 
     @Autowired private OrderRepository orderRepository;
+
+    @Autowired private CheckoutAttemptRepository checkoutAttempts;
+
+    @Autowired private OrderCreator orderCreator;
 
     @Autowired private OrderPaymentLifecycle lifecycle;
 
@@ -137,6 +149,7 @@ class OrderApiTest {
     @AfterEach
     void cleanUp() {
         orderRepository.deleteAll();
+        checkoutAttempts.deleteAll();
     }
 
     private String aliceToken() {
@@ -1042,7 +1055,7 @@ class OrderApiTest {
 
     @Test
     void checkoutRetryReturnsOrdersCreatedByThePartialFirstAttempt() throws Exception {
-        // Lần đầu: đơn shop A tạo xong và dòng giỏ của A đã xoá, shop B lỗi -> giỏ chỉ còn B.
+        // Giả lập lần gửi trước đã commit A rồi gián đoạn trước lúc tạo B.
         var a1 = line("01JBQ9PROD0000000000PRODA1", "01JBQ9SHOP0000000000SHOPAA", 1, "100000.00");
         var b1 = line("01JBQ9PROD0000000000PRODB1", "01JBQ9SHOP0000000000SHOPBB", 1, "70000.00");
         when(userServiceClient.getAddress(anyString(), eq(ADDRESS_ID))).thenReturn(aliceAddress());
@@ -1052,15 +1065,9 @@ class OrderApiTest {
                         + "{\"productId\":\"01JBQ9PROD0000000000PRODA1\"},"
                         + "{\"productId\":\"01JBQ9PROD0000000000PRODB1\"}]}";
 
-        when(cartServiceClient.getCart(eq(ALICE))).thenReturn(cartOf(a1));
-        String first =
-                checkout("retry-key-1", body)
-                        .andExpect(status().isCreated())
-                        .andExpect(jsonPath("$.length()").value(1))
-                        .andReturn()
-                        .getResponse()
-                        .getContentAsString();
-        String orderA = com.jayway.jsonpath.JsonPath.read(first, "$[0].id");
+        String orderA = orderCreator.createCheckoutOrderInTransaction(
+                ALICE, aliceAddress(), List.of(a1), "retry-key-1", a1.shopId(),
+                new PlaceOrderRequest(ADDRESS_ID, null, "COD")).id();
 
         when(cartServiceClient.getCart(eq(ALICE))).thenReturn(cartOf(b1));
         checkout("retry-key-1", body)
@@ -1069,6 +1076,116 @@ class OrderApiTest {
                 .andExpect(jsonPath("$[0].id").value(orderA))
                 .andExpect(jsonPath("$[1].totalAmount").value(70000.00));
         assertThat(orderRepository.findByUserIdOrderByCreatedAtDesc(ALICE)).hasSize(2);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void vnpayRetryReconcilesOrdersCommittedWhileWaitingForPaymentCheck(boolean completed) throws Exception {
+        var first = line("product-A", "01JBQ9SHOP0000000000SHOPAA", 1, "100000");
+        var second = line("product-B", "01JBQ9SHOP0000000000SHOPBB", 1, "70000");
+        when(userServiceClient.getAddress(anyString(), eq(ADDRESS_ID))).thenReturn(aliceAddress());
+        when(cartServiceClient.getCart(ALICE)).thenReturn(cartOf(first, second));
+        var checking = new CountDownLatch(1);
+        var committed = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            checking.countDown();
+            assertThat(committed.await(5, TimeUnit.SECONDS)).isTrue();
+            throw ApiException.unavailable("VNPAY_UNAVAILABLE", "VNPay hiện không khả dụng");
+        }).when(paymentServiceClient).requireVnpayEnabled(anyString());
+        String key = "vnpay-concurrent-retry";
+        String body = """
+                {"addressId":"%s","paymentMethod":"VNPAY",
+                 "items":[{"productId":"product-A"},{"productId":"product-B"}]}
+                """.formatted(ADDRESS_ID);
+
+        var executor = Executors.newSingleThreadExecutor();
+        try {
+            var retry = executor.submit(() -> checkout(key, body).andReturn());
+            assertThat(checking.await(5, TimeUnit.SECONDS)).isTrue();
+            var request = new PlaceOrderRequest(ADDRESS_ID, null, "VNPAY");
+            String firstId = orderCreator.createCheckoutOrderInTransaction(
+                    ALICE, aliceAddress(), List.of(first), key, first.shopId(), request).id();
+            if (completed) {
+                orderCreator.createCheckoutOrderInTransaction(
+                        ALICE, aliceAddress(), List.of(second), key, second.shopId(), request);
+            }
+            committed.countDown();
+
+            var response = retry.get(5, TimeUnit.SECONDS);
+            if (completed) {
+                status().isCreated().match(response);
+                jsonPath("$.length()").value(2).match(response);
+                jsonPath("$[0].id").value(firstId).match(response);
+            } else {
+                status().isServiceUnavailable().match(response);
+                jsonPath("$.error.code").value("VNPAY_CHECKOUT_PARTIALLY_CREATED").match(response);
+            }
+            assertThat(orderRepository.findByUserIdOrderByCreatedAtDesc(ALICE)).hasSize(completed ? 2 : 1);
+        } finally {
+            committed.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void vnpayFallbackClosesTheKeyBeforeAnInFlightRequestCanCreateOrders() throws Exception {
+        var first = line("product-A", "01JBQ9SHOP0000000000SHOPAA", 1, "100000");
+        when(userServiceClient.getAddress(anyString(), eq(ADDRESS_ID))).thenReturn(aliceAddress());
+        when(cartServiceClient.getCart(ALICE)).thenReturn(cartOf(first));
+        var checking = new CountDownLatch(1);
+        var allowFirstRequestToContinue = new CountDownLatch(1);
+        var calls = new AtomicInteger();
+        doAnswer(invocation -> {
+            if (calls.getAndIncrement() == 0) {
+                checking.countDown();
+                assertThat(allowFirstRequestToContinue.await(5, TimeUnit.SECONDS)).isTrue();
+                return null;
+            }
+            throw ApiException.unavailable("VNPAY_UNAVAILABLE", "VNPay hiện không khả dụng");
+        }).when(paymentServiceClient).requireVnpayEnabled(anyString());
+        String key = "vnpay-close-in-flight";
+        String body = """
+                {"addressId":"%s","paymentMethod":"VNPAY","items":[{"productId":"product-A"}]}
+                """.formatted(ADDRESS_ID);
+
+        var executor = Executors.newSingleThreadExecutor();
+        try {
+            var stale = executor.submit(() -> checkout(key, body).andReturn());
+            assertThat(checking.await(5, TimeUnit.SECONDS)).isTrue();
+            checkout(key, body)
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.error.code").value("VNPAY_UNAVAILABLE"));
+            allowFirstRequestToContinue.countDown();
+
+            var response = stale.get(5, TimeUnit.SECONDS);
+            status().isServiceUnavailable().match(response);
+            jsonPath("$.error.code").value("VNPAY_UNAVAILABLE").match(response);
+            assertThat(orderRepository.findByUserIdOrderByCreatedAtDesc(ALICE)).isEmpty();
+
+            checkout("cod-after-vnpay", body.replace("VNPAY", "COD"))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$[0].paymentMethod").value("COD"));
+        } finally {
+            allowFirstRequestToContinue.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void checkoutCannotCreateASubsetWhenACleanupEventRemovedOneSelectedLine() throws Exception {
+        var remaining = line("product-B", "01JBQ9SHOP0000000000SHOPBB", 1, "70000");
+        when(userServiceClient.getAddress(anyString(), eq(ADDRESS_ID))).thenReturn(aliceAddress());
+        when(cartServiceClient.getCart(ALICE)).thenReturn(cartOf(remaining));
+        String body = """
+                {"addressId":"%s","paymentMethod":"VNPAY",
+                 "items":[{"productId":"product-A"},{"productId":"product-B"}]}
+                """.formatted(ADDRESS_ID);
+
+        checkout("cart-changed-checkout", body)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("CART_CHANGED"));
+        verifyNoInteractions(paymentServiceClient);
+        assertThat(orderRepository.findByUserIdOrderByCreatedAtDesc(ALICE)).isEmpty();
     }
 
     @Test
@@ -1112,7 +1229,7 @@ class OrderApiTest {
                                         "{\"addressId\":\""
                                                 + ADDRESS_ID
                                                 + "\",\"items\":[{\"productId\":\"not-in-cart\"}]}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value("CART_EMPTY"));
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("CART_CHANGED"));
     }
 }

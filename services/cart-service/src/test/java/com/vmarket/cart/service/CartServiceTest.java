@@ -366,6 +366,33 @@ class CartServiceTest {
 	}
 
 	@Test
+	void checkoutVersionsLegacyLinesAndPaymentRemovesOnlyThePurchasedVersion() {
+		String userId = "user-1";
+		store.put("cart:user-1", """
+				{"items":[
+					{"productId":"p1","shopId":"shop-1","quantity":1,"unitPrice":1000,
+					 "addedAt":"2026-12-01T00:00:00Z"},
+					{"productId":"p2","shopId":"shop-1","quantity":1,"unitPrice":2000}
+				]}
+				""");
+
+		CartResponse snapshot = cartService.getCartForCheckout(userId);
+		var purchased = snapshot.groups().get(0).items().stream()
+				.map(item -> new CartItemsPurchased.Item(item.productId(), item.variantId(), item.updatedAt().toString()))
+				.toList();
+		assertThat(cartService.getCartForCheckout(userId)).isEqualTo(snapshot);
+		assertThat(cartService.getCart(userId).updatedAt()).isNull();
+
+		cartService.updateQuantity(userId, "p2", null, 2);
+		cartService.removePurchasedItems(new CartItemsPurchased("order-1", userId, purchased));
+
+		assertThat(cartService.items(userId)).singleElement().satisfies(item -> {
+			assertThat(item.productId()).isEqualTo("p2");
+			assertThat(item.quantity()).isEqualTo(2);
+		});
+	}
+
+	@Test
 	void removeItemDeletesOnlyThatItem() {
 		cartService.addItem("user-1", add("p1", "red", "shop-1", 1, "100000"));
 		cartService.addItem("user-1", add("p1", "blue", "shop-1", 1, "100000"));
