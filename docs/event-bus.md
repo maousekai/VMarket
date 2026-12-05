@@ -160,6 +160,8 @@ park phía outbox của Product Catalog (xem `§7`).
 | `ProductModerated` | Product Catalog | Notification |
 | `ProductModerationRequested` | Product Catalog | Notification/Admin workflow |
 | `PaymentSucceeded` / `PaymentFailed` | Payment | Order, Notification |
+| `PaymentRefunded` (`orderId`, `amount`, `reason`, `fullyRefunded`) | Payment, mỗi khoản hoàn được xác nhận | Order (chỉ chốt `REFUNDED` khi `fullyRefunded=true`), Notification |
+| `LatePaymentReceived` (`orderId`, `amount`) | Payment, khi tiền VNPay về sau khi đơn hết hạn/huỷ (thay cho `PaymentSucceeded`, đã tạo yêu cầu hoàn) | Order (`paymentStatus` → `REFUND_PENDING`, không hồi sinh đơn) |
 | `DeliveryAssigned` | Delivery | Notification |
 | `DeliveryStatusChanged` | Delivery | Order, Notification (chỉ `FAILED`) |
 | `CodCollected` | Delivery | Payment (PBL6-19) |

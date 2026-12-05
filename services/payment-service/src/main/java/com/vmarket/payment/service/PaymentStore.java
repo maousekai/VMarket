@@ -323,6 +323,11 @@ public class PaymentStore {
             refund(p, "Thanh toán đến sau khi đơn hết hạn/hủy");
             if (!closed)
                 outbox.add(EventType.PAYMENT_FAILED, new PaymentFailed(p.getOrderId(), "EXPIRED"));
+            // Không phát PaymentSucceeded (sẽ hồi sinh đơn / trừ kho); chỉ báo order-service rằng đơn
+            // đã thu tiền và đang chờ hoàn để paymentStatus khớp với payment-service (PBL6-63).
+            outbox.add(
+                    EventType.LATE_PAYMENT_RECEIVED,
+                    new com.vmarket.events.LatePaymentReceived(p.getOrderId(), p.getAmount()));
         } else outbox.add(EventType.PAYMENT_SUCCEEDED, new PaymentSucceeded(p.getOrderId()));
         processPendingReturnRefunds(p);
         return Outcome.PROCESSED;
@@ -656,19 +661,32 @@ public class PaymentStore {
                         "REFUND_ALREADY_COMPLETED", "Yêu cầu đã hoàn tiền với mã khác");
             return r;
         }
+        // Khóa giao dịch để hai admin xác nhận hai khoản hoàn cùng lúc không cùng thấy khoản kia còn
+        // PENDING (cả hai sẽ báo fullyRefunded=false và đơn kẹt ở REFUND_PENDING).
+        var p = payments.lock(r.getPaymentId()).orElse(null);
         r.setStatus("COMPLETED");
         r.setCompletedAt(clock.instant());
         r.setConfirmedBy(admin);
         r.setTransferReference(reference);
-        // Bao nguoi mua "Da hoan tien" (notification-service).
-        payments.findById(r.getPaymentId())
-                .ifPresent(
-                        p ->
-                                outbox.add(
-                                        com.vmarket.events.EventType.PAYMENT_REFUNDED,
-                                        new com.vmarket.events.PaymentRefunded(
-                                                p.getOrderId(), r.getAmount(), r.getReason())));
+        if (p == null) return r;
+        // Bao nguoi mua "Da hoan tien" (notification-service); order-service chi chot REFUNDED khi
+        // payment-service xac nhan da hoan du (khong cong don theo event vi co the giao lai).
+        outbox.add(
+                com.vmarket.events.EventType.PAYMENT_REFUNDED,
+                new com.vmarket.events.PaymentRefunded(
+                        p.getOrderId(), r.getAmount(), r.getReason(), fullyRefunded(p, r)));
         return r;
+    }
+
+    /** Không còn khoản hoàn PENDING và tổng đã hoàn (COMPLETED) bằng số tiền đã thu. */
+    private boolean fullyRefunded(PaymentTransaction p, RefundRequest confirmed) {
+        long completed = 0;
+        for (var refund : refunds.findAllByPaymentId(p.getId())) {
+            String status = refund.getId().equals(confirmed.getId()) ? "COMPLETED" : refund.getStatus();
+            if ("PENDING".equals(status)) return false;
+            if ("COMPLETED".equals(status)) completed += refund.getAmount();
+        }
+        return completed >= p.getAmount();
     }
 
     @Transactional(readOnly = true)

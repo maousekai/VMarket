@@ -175,7 +175,7 @@ class Suite:
         log = (self.output / f"{name}.log").open("w", encoding="utf-8")
         self.files.append(log)
         props = {"server.port": port, "auth.jwt.secret": SECRET, "app.internal-api-key": SECRET,
-                 "spring.rabbitmq.port": self.rp[5672], "spring.rabbitmq.publisher-confirm-type": "correlated",
+                 "spring.rabbitmq.host": "127.0.0.1", "spring.rabbitmq.port": self.rp[5672], "spring.rabbitmq.publisher-confirm-type": "correlated",
                  "spring.rabbitmq.publisher-returns": "true", "spring.jpa.show-sql": "false",
                  "spring.datasource.hikari.maximum-pool-size": 4, "app.outbox.delay": 200,
                  "app.outbox.poll-interval-ms": 200, "app.outbox.monitor-delay": 500, **options}
@@ -270,9 +270,18 @@ class Suite:
             if process.poll() is None:
                 process.communicate("commit;\n\\q\n", timeout=15)
 
+    def order_of(self, oid):
+        return http("GET", self.order + "/api/orders/" + oid, token=self.token)
+
+    def payment_status(self, oid, expected, label):
+        wait_for(label, lambda: self.order_of(oid)["paymentStatus"] == expected)
+
     def assert_final(self, oid, pid):
         wait_for("one refund", lambda: self.sql("vmarket_payment", f"select count(*) from refund_requests where payment_id={pid}") == "1")
-        assert http("GET", self.order + "/api/orders/" + oid, token=self.token)["status"] == "CANCELLED"
+        assert self.order_of(oid)["status"] == "CANCELLED"
+        # Late callback (cancellation first) arrives as LatePaymentReceived, webhook first as
+        # PaymentSucceeded on a cancelled order: both end paid-and-awaiting-refund, never revived.
+        self.payment_status(oid, "REFUND_PENDING", "order records the payment awaiting refund")
         assert http("GET", self.payment + f"/api/payments/{pid}", token=self.token)["status"] == "SUCCEEDED"
         wait_for("inventory released", lambda: self.mongo(f"db.inventory_reservations.findOne({{orderId:'{oid}'}}).status") == "RELEASED")
         variant = json.loads(self.mongo("var v=db.products.findOne({_id:'" + PRODUCT + "'}).variants[0];"
@@ -284,12 +293,15 @@ class Suite:
         # Observe committed work and ACKs, not a fixed sleep, before checking duplicates.
         wait_for("event consumers drained", self.drained)
         assert self.sql("vmarket_payment", f"select count(*) from refund_requests where payment_id={pid}") == "1"
-        assert http("GET", self.order + "/api/orders/" + oid, token=self.token)["status"] == "CANCELLED"
+        assert self.order_of(oid)["status"] == "CANCELLED"
+        assert self.order_of(oid)["paymentStatus"] == "REFUND_PENDING"
         assert self.mongo(f"db.inventory_reservations.findOne({{orderId:'{oid}'}}).status") == "RELEASED"
 
     def races(self):
+        orders = {}
         for first in ("webhook", "cancellation"):
             oid, pid = self.create()
+            orders[pid] = oid
             if first == "webhook":
                 with self.cancellation_barrier(oid):
                     http("PUT", self.order + f"/api/orders/{oid}/cancel", token=self.token)
@@ -315,8 +327,49 @@ class Suite:
         assert confirmed["confirmedBy"] == "admin-race" and confirmed["status"] == "COMPLETED" and confirmed["completedAt"]
         http("PUT", url, dict(transferReference="manual-fixture"), self.admin)
         http("PUT", url, dict(transferReference="different"), self.admin, 409)
-        self.passed.append("manual refund requires Admin; confirmation audit and idempotency")
+        refunded = orders[confirmed["paymentId"]]
+        self.payment_status(refunded, "REFUNDED", "full refund reaches order-service")
+        assert self.order_of(refunded)["status"] == "CANCELLED"
+        self.passed.append("manual refund requires Admin; confirmation audit and idempotency; full refund -> REFUNDED")
+        self.partial_refunds()
         self.recovery(oid)
+
+    def confirm_refund(self, rid, reference):
+        url = self.payment + f"/api/payments/admin/refunds/{rid}/confirm"
+        return http("PUT", url, dict(transferReference=reference), self.admin)
+
+    def partial_refunds(self):
+        """Partial return refund + cancellation refund: REFUNDED only after the last one, through the broker."""
+        oid, pid = self.create()
+        self.send_webhook(pid)
+        self.payment_status(oid, "PAID", "timely payment")
+        self.publish("ReturnResolved", dict(returnId="ret-" + oid, orderId=oid, refundAmount=1000,
+                                            restock=False, items=[]))
+        wait_for("partial refund", lambda: self.sql("vmarket_payment",
+                 f"select count(*) from refund_requests where payment_id={pid}") == "1")
+        http("PUT", self.order + f"/api/orders/{oid}/cancel", token=self.token)
+        self.payment_status(oid, "REFUND_PENDING", "cancelled paid order awaits refund")
+        wait_for("cancellation refund", lambda: self.sql("vmarket_payment",
+                 f"select count(*) from refund_requests where payment_id={pid}") == "2")
+        rows = self.sql("vmarket_payment", f"select id, amount from refund_requests where payment_id={pid} order by amount")
+        (partial, partial_amount), (rest, rest_amount) = (row.split("|") for row in rows.splitlines())
+        assert (partial_amount, rest_amount) == ("1000", "2000"), rows
+        self.confirm_refund(rest, "flow-rest")
+        self.confirm_refund(rest, "flow-rest")
+        wait_for("event consumers drained", self.drained)
+        assert self.order_of(oid)["paymentStatus"] == "REFUND_PENDING", "one refund still pending"
+        # A redelivered event without the full-refund flag (pre-upgrade shape) changes nothing.
+        self.publish("PaymentRefunded", dict(orderId=oid, amount=2000, reason="replay"))
+        wait_for("event consumers drained", self.drained)
+        assert self.order_of(oid)["paymentStatus"] == "REFUND_PENDING"
+        self.confirm_refund(partial, "flow-partial")
+        self.payment_status(oid, "REFUNDED", "last refund completes the order refund")
+        # The earlier "not yet full" event arriving late (out of order) cannot move it back.
+        self.publish("PaymentRefunded", dict(orderId=oid, amount=2000, reason="late", fullyRefunded=False))
+        wait_for("event consumers drained", self.drained)
+        assert self.order_of(oid)["paymentStatus"] == "REFUNDED"
+        assert self.order_of(oid)["status"] == "CANCELLED"
+        self.passed.append("partial return + cancellation refunds: REFUNDED only after the last confirmation; replayed/out-of-order events ignored")
 
     def recovery(self, oid):
         first, second = str(uuid.uuid4()), str(uuid.uuid4())
