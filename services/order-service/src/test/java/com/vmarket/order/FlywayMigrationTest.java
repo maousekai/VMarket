@@ -17,7 +17,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.context.TestPropertySource;
 
 /**
- * Chạy Flyway THẬT (V1 → V16) trên H2 (MODE=PostgreSQL) và để Hibernate
+ * Chạy toàn bộ migration Flyway trên H2 (MODE=PostgreSQL) và để Hibernate
  * {@code ddl-auto: validate} đối chiếu entity với schema do migration sinh ra —
  * cùng khuôn với {@code FlywayMigrationTest} của auth-service / user-service /
  * shop-service.
@@ -42,10 +42,11 @@ class FlywayMigrationTest {
 
 	@Test
 	void migrations_applied_upToLatestVersion() {
-		var current = flyway.info().current();
-		assertThat(current).isNotNull();
-		assertThat(current.getVersion().getVersion()).isEqualTo("16");
-		assertThat(flyway.info().applied()).hasSize(16);
+		var migrations = flyway.info();
+		assertThat(migrations.pending()).isEmpty();
+		assertThat(migrations.applied())
+				.extracting(migration -> migration.getVersion().getVersion())
+				.containsSubsequence("16", "17", "18");
 	}
 
 	@Test
@@ -75,7 +76,7 @@ class FlywayMigrationTest {
 				assertThat(columnExists(c, "orders", column)).as("orders.%s", column).isTrue();
 			}
 			for (String column : new String[] { "order_id", "product_id", "variant_id", "shop_id",
-					"quantity", "unit_price", "line_total", "confirmed" }) {
+					"quantity", "unit_price", "line_total", "confirmed", "cart_updated_at" }) {
 				assertThat(columnExists(c, "order_items", column))
 						.as("order_items.%s", column).isTrue();
 			}
@@ -92,6 +93,7 @@ class FlywayMigrationTest {
 			}
 			// V8 - địa chỉ hai cấp: district được phép NULL.
 			assertThat(columnIsNullable(c, "orders", "district")).isTrue();
+			assertThat(columnIsNullable(c, "order_items", "cart_updated_at")).isTrue();
 		}
 		// Context đã khởi động với ddl-auto=validate -> entity đã khớp schema migration.
 	}

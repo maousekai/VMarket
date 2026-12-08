@@ -1,6 +1,7 @@
 package com.vmarket.order.repository;
 
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 
@@ -45,6 +46,15 @@ public interface OrderRepository extends JpaRepository<Order, String> {
 	Optional<Order> findByUserIdAndIdempotencyKey(String userId, String idempotencyKey);
 
 	List<Order> findByUserIdAndIdempotencyKeyStartingWith(String userId, String keyPrefix);
+
+	default List<Order> findCheckoutOrders(String userId, String checkoutKey) {
+		if (checkoutKey == null) return List.of();
+		return findByUserIdAndIdempotencyKeyStartingWith(userId, checkoutKey + ":").stream()
+				.filter(order -> order.getIdempotencyKey().lastIndexOf(':') == checkoutKey.length())
+				.sorted(Comparator.comparing(Order::getCreatedAt,
+						Comparator.nullsLast(Comparator.naturalOrder())))
+				.toList();
+	}
 
 	/** Dòng item của một gian hàng trong khoảng thời gian — nguồn cho thống kê seller. */
 	@Query("""

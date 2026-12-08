@@ -55,6 +55,10 @@ public class OrderItem extends BaseEntity {
 	@Column(name = "line_total", nullable = false, precision = 12, scale = 2)
 	private BigDecimal lineTotal;
 
+	/** Phiên bản dòng giỏ lúc đặt qua VNPay. Giữ nguyên độ chính xác của Instant trong Redis. */
+	@Column(name = "cart_updated_at", length = 40)
+	private String cartUpdatedAt;
+
 	/**
 	 * Người bán của gian hàng đã xác nhận mặt hàng này (FR-ORD-04).
 	 * Đơn hàng có thể gồm nhiều shop; toàn bộ đơn chuyển sang PROCESSING khi tất cả shop đều xác nhận.

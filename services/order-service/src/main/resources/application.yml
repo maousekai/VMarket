@@ -89,6 +89,8 @@ app:
     base-url: ${USER_SERVICE_URL:http://localhost:8082}
   shop-service:
     base-url: ${SHOP_SERVICE_URL:http://localhost:8083}
+  payment-service:
+    base-url: ${PAYMENT_SERVICE_URL:http://localhost:8087}
   # Gia hien tai cua san pham luc dat hang (PBL6-48): khong tin gia luu trong gio.
   product-service:
     base-url: ${PRODUCT_SERVICE_URL:http://localhost:8084}

@@ -3,12 +3,14 @@ package com.vmarket.order.config;
 import java.net.http.HttpClient;
 import java.time.Duration;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
 import com.vmarket.order.client.CartServiceClient;
+import com.vmarket.order.client.PaymentServiceClient;
 import com.vmarket.order.client.ProductServiceClient;
 import com.vmarket.order.client.ShopServiceClient;
 import com.vmarket.order.client.UserServiceClient;
@@ -58,6 +60,13 @@ public class DownstreamClientConfig {
 	ShopServiceClient shopServiceClient(ShopServiceProperties properties) {
 		return new ShopServiceClient(builder(properties.getConnectTimeout(), properties.getReadTimeout())
 				.baseUrl(properties.getBaseUrl())
+				.build());
+	}
+
+	@Bean
+	PaymentServiceClient paymentServiceClient(@Value("${app.payment-service.base-url}") String baseUrl) {
+		return new PaymentServiceClient(builder(Duration.ofSeconds(2), Duration.ofSeconds(2))
+				.baseUrl(baseUrl)
 				.build());
 	}
 
