@@ -394,7 +394,9 @@ export default function CartPage() {
           >
             {checking
               ? 'Đang kiểm tra giá và tồn kho…'
-              : `Tiến hành đặt hàng (${selectedItems.length})`}
+              : selectedItems.length
+                ? `Tiến hành đặt hàng (${selectedItems.length})`
+                : 'Chọn sản phẩm để đặt hàng'}
           </button>
           <p className="cart-summary__note">
             Giá và tồn kho được kiểm tra lại trước khi đặt hàng. Thanh toán khi nhận hàng hoặc

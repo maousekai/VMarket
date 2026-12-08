@@ -83,6 +83,7 @@ describe('Admin sidebar', () => {
       'Phê duyệt gian hàng',
       'Điều phối Shipper',
       'Phân xử khiếu nại',
+      'Hỗ trợ & Trợ lý AI',
       'Quản lý người dùng',
       'Quản lý danh mục',
       'Thanh toán & hoàn tiền',
@@ -95,6 +96,7 @@ describe('Admin sidebar', () => {
       '/admin/shops',
       '/admin/shippers',
       '/admin/disputes',
+      '/admin/support',
       '/admin/users',
       '/admin/categories',
       '/admin/payments',
@@ -144,7 +146,7 @@ describe('Admin sidebar', () => {
     view('/admin/khong-co')
     expect(screen.getByRole('heading', { name: 'Không tìm thấy trang' })).toBeTruthy()
     expect(screen.getAllByRole('main')).toHaveLength(1)
-    expect(nav().getAllByRole('link')).toHaveLength(10)
+    expect(nav().getAllByRole('link')).toHaveLength(11)
     fireEvent.click(screen.getByRole('link', { name: 'Về trang tổng quan' }))
     expect(screen.getByText('trang Tổng quan')).toBeTruthy()
   })

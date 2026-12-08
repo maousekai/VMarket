@@ -304,10 +304,14 @@ class PaymentApiTest {
         store.expire(id);
         var data = data(id);
         ipnOk(data);
+        // Không PaymentSucceeded: đơn không hồi sinh; order-service chỉ ghi nhận đã thu và chờ hoàn.
         assertThat(events.findAll())
                 .extracting(OutboxEvent::getEventType)
-                .containsExactly("PaymentFailed");
+                .containsExactly("PaymentFailed", "LatePaymentReceived");
+        assertThat(events.findAll().get(1).getPayload()).contains(ORDER).contains("\"amount\":3000");
         assertThat(refunds.findByPaymentId(id)).isPresent();
+        ipnOk(data);
+        assertThat(events.count()).as("IPN giao lại không phát thêm").isEqualTo(2);
     }
 
     @Test
@@ -318,7 +322,9 @@ class PaymentApiTest {
         ipnOk(data);
         store.cancelled(ORDER);
         assertThat(refunds.count()).isEqualTo(1);
-        assertThat(events.count()).isZero();
+        assertThat(events.findAll())
+                .extracting(OutboxEvent::getEventType)
+                .containsExactly("LatePaymentReceived");
     }
 
     @Test
@@ -448,7 +454,48 @@ class PaymentApiTest {
         assertThat(events.findAll())
                 .extracting(OutboxEvent::getEventType)
                 .containsExactly("PaymentRefunded");
-        assertThat(events.findAll().get(0).getPayload()).contains(ORDER);
+        assertThat(events.findAll().get(0).getPayload()).contains(ORDER).contains("\"fullyRefunded\":true");
+    }
+
+    @Test
+    void onlyTheLastOutstandingRefundReportsTheOrderFullyRefunded() throws Exception {
+        Long id = create();
+        ipnOk(data(id));
+        // Trả hàng một phần (1000) rồi đơn bị huỷ: khoản huỷ đơn hoàn phần còn lại (2000).
+        store.processReturnRefund(ORDER, "return-1", 1000, "trả một phần");
+        store.cancelled(ORDER);
+        var all = refunds.findAllByPaymentId(id);
+        assertThat(all).extracting(r -> r.getAmount()).containsExactlyInAnyOrder(1000L, 2000L);
+        String partial = all.stream().filter(r -> "return-1".equals(r.getReturnId())).findFirst().orElseThrow().getId();
+        String rest = all.stream().filter(r -> !"return-1".equals(r.getReturnId())).findFirst().orElseThrow().getId();
+        events.deleteAll();
+        confirmRefund(rest, "bank-rest");
+        confirmRefund(rest, "bank-rest");
+        confirmRefund(partial, "bank-partial");
+        var refunded = events.findAll();
+        assertThat(refunded).extracting(OutboxEvent::getEventType).containsExactly("PaymentRefunded", "PaymentRefunded");
+        assertThat(mapper.readTree(refunded.get(0).getPayload()).get("fullyRefunded").asBoolean()).isFalse();
+        assertThat(mapper.readTree(refunded.get(0).getPayload()).get("amount").asLong()).isEqualTo(2000);
+        assertThat(mapper.readTree(refunded.get(1).getPayload()).get("fullyRefunded").asBoolean()).isTrue();
+    }
+
+    @Test
+    void partialReturnAloneNeverReportsAFullRefund() throws Exception {
+        Long id = create();
+        ipnOk(data(id));
+        store.processReturnRefund(ORDER, "return-1", 1000, "trả một phần");
+        events.deleteAll();
+        confirmRefund(refunds.findByPaymentId(id).orElseThrow().getId(), "bank-partial");
+        assertThat(mapper.readTree(events.findAll().get(0).getPayload()).get("fullyRefunded").asBoolean()).isFalse();
+    }
+
+    void confirmRefund(String refundId, String reference) throws Exception {
+        mvc.perform(
+                        put("/api/payments/admin/refunds/" + refundId + "/confirm")
+                                .header("Authorization", token("admin", "ADMIN"))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"transferReference\":\"" + reference + "\"}"))
+                .andExpect(status().isOk());
     }
 
     @Test
@@ -671,7 +718,7 @@ class PaymentApiTest {
         assertThat(refunds.count()).isEqualTo(1);
         assertThat(events.findAll())
                 .extracting(OutboxEvent::getEventType)
-                .containsExactly("PaymentFailed");
+                .containsExactly("PaymentFailed", "LatePaymentReceived");
     }
 
     @Test

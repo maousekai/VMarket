@@ -9,17 +9,22 @@ import {
   listConversations,
   listMyTickets,
   sendChatMessage,
+  TICKET_STATUS_LABELS,
 } from '../services/api/chatbotApi'
 import { formatDateTime } from '../utils/formatDate'
+import { ChatActions, ChatFeedback, ChatProducts } from './ChatExtras'
 import './chatbot.css'
 
+// Muc D: cau hoi goi y khi mo khung chat.
 const SUGGESTIONS = [
-  'Chính sách đổi trả như thế nào?',
   'Đơn hàng của tôi đang ở đâu?',
-  'VMarket hỗ trợ những phương thức thanh toán nào?',
+  'Phí ship bao nhiêu?',
+  'Chính sách đổi trả như thế nào?',
+  'Tìm áo thun dưới 200k',
+  'Hủy đơn hàng',
 ]
 const WELCOME =
-  'Xin chào! Mình là trợ lý VMarket. Mình có thể giải đáp về sản phẩm, chính sách mua hàng – đổi trả và tra cứu đơn hàng của bạn.'
+  'Xin chào! Mình là trợ lý VMarket. Mình tìm sản phẩm, giải đáp chính sách mua hàng – đổi trả – giao hàng, tra cứu và hủy đơn hàng của bạn.'
 
 // Hoi thoai dang mo cua nguoi da dang nhap: mo lai trang van tiep tuc dung hoi thoai do.
 const storageKey = (userId) => `vmarket.chat.${userId}`
@@ -46,6 +51,11 @@ const fromServer = (message) => ({
   content: message.content,
   intent: message.intent,
   sources: message.sources || [],
+  actions: message.actions || [],
+  products: message.products || [],
+  suggestions: message.suggestions || [],
+  feedback: message.feedback || null,
+  saved: true,
 })
 
 function Sources({ sources }) {
@@ -68,16 +78,23 @@ function Sources({ sources }) {
   )
 }
 
-function AssistantExtras({ message, signedIn, returnTo, onHandoff, busy }) {
+function AssistantExtras({ message, signedIn, returnTo, onHandoff, busy, onNote }) {
+  const hasLogin = message.actions?.some((action) => action.type === 'login')
   return (
     <>
+      <ChatProducts products={message.products} signedIn={signedIn} returnTo={returnTo} />
       <Sources sources={message.sources} />
-      {message.intent === 'order_lookup' && signedIn && !message.loginRequired && (
-        <Link className="chat-link" to="/profile/orders">
-          Xem đơn hàng của tôi
-        </Link>
-      )}
-      {message.loginRequired && (
+      <ChatActions actions={message.actions} returnTo={returnTo} onNote={onNote} />
+      {/* Tin cu (truoc khi co nut hanh dong): van dua link toi danh sach don. */}
+      {message.intent === 'order_lookup' &&
+        signedIn &&
+        !message.loginRequired &&
+        !message.actions?.length && (
+          <Link className="chat-link" to="/profile/orders">
+            Xem đơn hàng của tôi
+          </Link>
+        )}
+      {message.loginRequired && !hasLogin && (
         <Link className="chat-link" to="/login" state={{ returnTo }}>
           Đăng nhập
         </Link>
@@ -89,6 +106,9 @@ function AssistantExtras({ message, signedIn, returnTo, onHandoff, busy }) {
         <button type="button" className="chat-link" disabled={busy} onClick={onHandoff}>
           Gửi yêu cầu tới bộ phận hỗ trợ
         </button>
+      )}
+      {signedIn && message.saved && message.id && (
+        <ChatFeedback messageId={message.id} value={message.feedback} />
       )}
     </>
   )
@@ -154,12 +174,18 @@ function History({ onOpen, onNew, onBack }) {
           <ul className="chat-history__tickets">
             {state.tickets.map((ticket) => (
               <li key={ticket.id}>
-                <span>#{ticket.id}</span>
+                <Link to={`/support-tickets/${encodeURIComponent(ticket.id)}`}>#{ticket.id}</Link>
                 <small>
-                  {ticket.status === 'OPEN' ? 'Đang chờ xử lý' : 'Trùng lặp'} ·{' '}
-                  {formatDateTime(ticket.createdAt)}
+                  {TICKET_STATUS_LABELS[ticket.status] || ticket.status} ·{' '}
+                  {formatDateTime(ticket.updatedAt || ticket.createdAt)}
                 </small>
                 <p>{ticket.question}</p>
+                {ticket.replies?.length > 0 && (
+                  <p className="chat-ticket-reply">
+                    <strong>Quản trị viên:</strong>{' '}
+                    {ticket.replies[ticket.replies.length - 1].message}
+                  </p>
+                )}
               </li>
             ))}
           </ul>
@@ -285,8 +311,12 @@ export default function ChatWidget() {
           content: reply.reply,
           intent: reply.intent,
           sources: reply.sources || [],
+          actions: reply.actions || [],
+          products: reply.products || [],
+          suggestions: reply.suggestions || [],
           handoff: reply.handoff,
           loginRequired: reply.loginRequired,
+          saved: Boolean(reply.messageId),
         },
       ])
     } catch (failure) {
@@ -310,6 +340,18 @@ export default function ChatWidget() {
     }
   }
 
+  // Ghi chu cuc bo cua tro ly (vd. ket qua huy don), khong gui len server.
+  function note(text) {
+    setMessages((current) => [
+      ...current,
+      { id: `note-${Date.now()}`, role: 'assistant', content: text, intent: 'note' },
+    ])
+  }
+
+  // Muc D: goi y hoi tiep cua cau tra loi cuoi cung.
+  const last = messages[messages.length - 1]
+  const followUps = last?.role === 'assistant' ? last.suggestions || [] : []
+
   function startNew() {
     // Tin dang cho tra loi thuoc hoi thoai vua roi: bo phan hoi cua no.
     newScope()
@@ -331,7 +373,7 @@ export default function ChatWidget() {
         onClick={() => setOpen(true)}
       >
         <span aria-hidden="true">💬</span>
-        Trợ lý
+        <span className="chat-launcher__label">Trợ lý</span>
       </button>
     )
   }
@@ -405,10 +447,20 @@ export default function ChatWidget() {
                     returnTo={returnTo}
                     busy={sending}
                     onHandoff={() => send(HANDOFF_MESSAGE)}
+                    onNote={note}
                   />
                 )}
               </div>
             ))}
+            {!sending && followUps.length > 0 && (
+              <div className="chat-suggestions" role="group" aria-label="Hỏi tiếp">
+                {followUps.map((text) => (
+                  <button key={text} type="button" onClick={() => send(text)}>
+                    {text}
+                  </button>
+                ))}
+              </div>
+            )}
             {sending && (
               <p className="chat-message chat-message--assistant chat-typing" role="status">
                 Trợ lý đang trả lời…

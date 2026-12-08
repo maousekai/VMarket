@@ -74,6 +74,7 @@
 }
 
 .delivery-live--reconnecting,
+.delivery-live--paused,
 .delivery-live--connecting {
   background: #fef3c7;
   color: #b45309;

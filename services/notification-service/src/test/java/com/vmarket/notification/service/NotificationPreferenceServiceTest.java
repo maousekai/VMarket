@@ -37,7 +37,7 @@ class NotificationPreferenceServiceTest {
 		var response = service.get("u1");
 
 		assertThat(response.categories()).extracting(NotificationPreferencesDto.Category::key)
-				.containsExactly("ORDER", "PAYMENT", "SHOP");
+				.containsExactly("ORDER", "PAYMENT", "SHOP", "SUPPORT");
 		assertThat(response.categories()).allMatch(c -> c.email() && c.push());
 		assertThat(service.allowsEmail("u1", NotificationType.PAYMENT_SUCCEEDED)).isTrue();
 		assertThat(service.allowsPush("u1", NotificationType.SHOP_SUSPENDED)).isTrue();

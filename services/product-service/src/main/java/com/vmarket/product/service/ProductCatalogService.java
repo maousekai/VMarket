@@ -34,6 +34,7 @@ import com.vmarket.product.model.Product;
 import com.vmarket.product.model.ProductStatus;
 import com.vmarket.product.model.ProductUpdateKey;
 import com.vmarket.product.model.ProductVariant;
+import com.vmarket.product.repository.AccentInsensitivePattern;
 import com.vmarket.product.repository.ProductCatalogQuery;
 import com.vmarket.product.repository.ProductRepository;
 import com.vmarket.product.repository.ProductUpdateKeyRepository;
@@ -219,6 +220,10 @@ public class ProductCatalogService {
 		}
 		if (minRating != null && (minRating < 0 || minRating > 5)) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_RATING", "Điểm đánh giá phải nằm trong khoảng 0 đến 5");
+		}
+		if (keyword != null && AccentInsensitivePattern.tooLong(keyword)) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "KEYWORD_TOO_LONG",
+					"Từ khóa tìm kiếm tối đa " + AccentInsensitivePattern.MAX_KEYWORD_LENGTH + " ký tự");
 		}
 		String categoryFilter = categoryId == null || categoryId.isBlank() ? null : categoryId.trim();
 		if (categoryFilter != null) categoryService.getPublicRequired(categoryFilter);

@@ -37,12 +37,19 @@ export const NEEDS_DISPATCH_STATUS = 'WAITING_ASSIGNMENT'
 
 /**
  * Lich su trang thai hien cho nguoi mua: chi trang thai, thoi gian va ly do cong khai; gop cac
- * dong lien tiep trung trang thai (vd doi shipper sinh them mot dong "Dang giao").
+ * dong lien tiep ma nguoi mua thay giong nhau (vd doi shipper sinh them mot dong "Dang giao";
+ * WAITING_ASSIGNMENT roi ASSIGNED deu hien "Dang chuan bi hang").
  */
 export function publicHistory(history = []) {
   const rows = []
+  const buyerLabel = (status) => deliveryStatusLabel(status, 'buyer')
   for (const entry of history) {
-    if (rows.length && rows[rows.length - 1].status === entry.status) continue
+    const last = rows[rows.length - 1]
+    if (last && buyerLabel(last.status) === buyerLabel(entry.status)) {
+      // Dong bi gop van giu ly do cong khai neu dong dau chua co.
+      if (entry.public_reason && !last.public_reason) last.public_reason = entry.public_reason
+      continue
+    }
     const row = { status: entry.status, occurred_at: entry.occurred_at }
     if (entry.public_reason) row.public_reason = entry.public_reason
     rows.push(row)

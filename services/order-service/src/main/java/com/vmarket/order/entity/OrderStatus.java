@@ -1,30 +1,30 @@
 package com.vmarket.order.entity;
 
+import java.util.EnumSet;
+import java.util.Map;
+import java.util.Set;
+
 /**
- * Vòng đời của một đơn hàng (FR-ORDER-02 — theo dõi trạng thái).
+ * Vòng đời của một đơn hàng (FR-ORDER-02) và BẢNG CHUYỂN TRẠNG THÁI duy nhất (PBL6-63).
  *
- * <p>Chuyển trạng thái hợp lệ:
- * <pre>
- *   PENDING ──cancel──> CANCELLED
- *      │ (seller xác nhận — ticket sau)
- *      ▼
- *   PROCESSING ──> SHIPPED ──> DELIVERED
- * </pre>
+ * <p>Đơn đã bàn giao có thể chuyển sang giao thành công hoặc hoàn về shop. Event giao hàng
+ * đến lệch thứ tự có thể bỏ qua trạng thái trung gian của đơn.
+
  *
- * <p>Với ticket này chỉ có hai chuyển đổi được cưỡng chế ở tầng service:
- * tạo đơn → {@code PENDING}, và {@code PENDING → CANCELLED} do người mua tự huỷ
- * (FR-ORDER-03). Các trạng thái còn lại do luồng phía seller/giao hàng cập nhật
- * (ticket khác) — chúng có mặt ở đây từ đầu để khách thấy tiến độ đơn cũ, và để
- * enum không phải thêm giá trị làm lệch độ dài cột {@code status VARCHAR(20)}
- * sau khi đã có dữ liệu.
+ * <p>Mọi thay đổi trạng thái phải đi qua {@link Order#transitionTo(OrderStatus)}, nơi kiểm tra
+ * {@link #canTransitionTo(OrderStatus)}. Bảng là TRẦN quyền hạn: từng tác nhân (người mua,
+ * seller, admin, event) có thể hẹp hơn, nhưng không ai đi được cạnh không có trong bảng.
+ *
+ * <p>Trạng thái thanh toán (PAID/REFUND_PENDING) là trục riêng — xem {@link PaymentStatus}.
  */
 public enum OrderStatus {
 
-	/** Vừa tạo, chờ người bán xác nhận. Đây là trạng thái duy nhất được huỷ. */
+	/** Vừa tạo (COD) hoặc đã thanh toán online, chờ người bán xác nhận. */
 	PENDING,
+	/** Đơn VNPAY chờ thanh toán. */
 	WAITING_PAYMENT,
 
-	/** Người bán đã xác nhận, đang chuẩn bị hàng. */
+	/** Mọi gian hàng đã xác nhận, đang chuẩn bị hàng / đã bàn giao cho giao hàng. */
 	PROCESSING,
 
 	/** Đã bàn giao đơn vị vận chuyển. */
@@ -36,18 +36,31 @@ public enum OrderStatus {
 	/** Đơn đã hoàn tất sau 7 ngày hoặc người mua xác nhận hoàn tất (FR-ORD-02). */
 	COMPLETED,
 
-	/** Người mua hoặc hệ thống huỷ đơn. */
+	/** Người mua, admin hoặc hệ thống huỷ đơn. */
 	CANCELLED,
 
-	/**
-	 * Giao không thành công, hàng đang hoàn về shop (chuyến giao RETURNING / RETURN_DROPPED_OFF).
-	 * Review PR 68 lần 2, mục 4.7.
-	 */
+	/** Giao không thành công, hàng đang hoàn về shop (RETURNING / RETURN_DROPPED_OFF). */
 	DELIVERY_FAILED,
 
-	/**
-	 * Hàng đã hoàn trả cho shop (chuyến giao RETURNED) - thay cho CANCELLED. Đơn trả trước được
-	 * payment-service hoàn tiền tự động.
-	 */
-	RETURNED_TO_SELLER
+	/** Hàng đã hoàn trả cho shop (RETURNED). Payment-service hoàn tiền cho đơn trả trước. */
+	RETURNED_TO_SELLER;
+
+	private static final Map<OrderStatus, Set<OrderStatus>> TRANSITIONS = Map.of(
+			WAITING_PAYMENT, EnumSet.of(PENDING, CANCELLED),
+			PENDING, EnumSet.of(PROCESSING, CANCELLED),
+			PROCESSING, EnumSet.of(SHIPPED, DELIVERED, CANCELLED, DELIVERY_FAILED, RETURNED_TO_SELLER),
+			SHIPPED, EnumSet.of(DELIVERED, CANCELLED, DELIVERY_FAILED, RETURNED_TO_SELLER),
+			DELIVERED, EnumSet.of(COMPLETED, CANCELLED),
+			DELIVERY_FAILED, EnumSet.of(RETURNED_TO_SELLER),
+			COMPLETED, EnumSet.noneOf(OrderStatus.class),
+			CANCELLED, EnumSet.noneOf(OrderStatus.class),
+			RETURNED_TO_SELLER, EnumSet.noneOf(OrderStatus.class));
+
+	public boolean canTransitionTo(OrderStatus next) {
+		return next != null && TRANSITIONS.get(this).contains(next);
+	}
+
+	public boolean isTerminal() {
+		return TRANSITIONS.get(this).isEmpty();
+	}
 }

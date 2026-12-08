@@ -79,9 +79,11 @@ export function getApiError(error) {
     status,
     message:
       body?.message ||
-      (status
-        ? error.message || 'Đã có lỗi xảy ra. Vui lòng thử lại.'
-        : 'Không thể kết nối máy chủ. Kiểm tra kết nối và thử lại.'),
+      (status >= 500
+        ? 'Hệ thống đang bận. Vui lòng thử lại sau ít phút.'
+        : status
+          ? 'Đã có lỗi xảy ra. Vui lòng thử lại.'
+          : 'Không thể kết nối máy chủ. Kiểm tra kết nối và thử lại.'),
     fieldErrors: Object.fromEntries(
       (body?.details || [])
         .filter((detail) => detail.field)

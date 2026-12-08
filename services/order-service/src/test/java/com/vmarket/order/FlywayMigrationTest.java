@@ -12,6 +12,8 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.context.TestPropertySource;
 
 /**
@@ -44,7 +46,25 @@ class FlywayMigrationTest {
 		assertThat(migrations.pending()).isEmpty();
 		assertThat(migrations.applied())
 				.extracting(migration -> migration.getVersion().getVersion())
-				.containsSubsequence("17", "18");
+				.containsSubsequence("16", "17", "18");
+	}
+
+	@Test
+	void v16OnlyRenamesLegacyRefundMarkers() {
+		var db = new DriverManagerDataSource("jdbc:h2:mem:refund-upgrade;MODE=PostgreSQL;DB_CLOSE_DELAY=-1", "sa", "");
+		Flyway.configure().dataSource(db).target("15").load().migrate();
+		var jdbc = new JdbcTemplate(db);
+		for (String state : new String[] {"PAID", "REFUNDED", "UNPAID"}) {
+			jdbc.update("""
+					insert into orders (id, user_id, status, recipient_name, phone, province, ward,
+					                    street_address, total_amount, payment_status)
+					values (?, 'buyer', 'CANCELLED', 'Buyer', '0900000000', 'DN', 'Ward', 'Street', 100, ?)
+					""", state, state);
+		}
+
+		Flyway.configure().dataSource(db).load().migrate();
+		assertThat(jdbc.queryForList("select payment_status from orders order by id", String.class))
+				.containsExactly("PAID", "REFUND_PENDING", "UNPAID");
 	}
 
 	@Test

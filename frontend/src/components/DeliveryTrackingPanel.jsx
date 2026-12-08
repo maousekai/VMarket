@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import useDeliveryTracking from '../hooks/useDeliveryTracking'
 import { useReloadOnNotification } from '../notifications/events'
 import { getApiError } from '../services/api/apiClient'
@@ -24,6 +24,9 @@ const DeliveryMap = lazy(() => import('./DeliveryMap'))
 // Chua duoc cap ve theo doi (chuyen chua lay hang): tai lai chi tiet dinh ky de tu chuyen sang ban
 // do khi shipper lay hang (review PR 68 lan 3, muc 1.2).
 const WAITING_REFRESH_MS = 10_000
+// Doc lai don khi don con dung sau trang thai chuyen (su kien RabbitMQ toi Order Service cham).
+const ORDER_CATCH_UP_DELAYS_MS = [2000, 4000, 8000, 16000]
+const ORDER_IN_FLIGHT_STATUSES = ['PROCESSING', 'SHIPPED']
 
 const CONNECTION_LABELS = {
   idle: 'Chưa kết nối',
@@ -31,6 +34,7 @@ const CONNECTION_LABELS = {
   live: 'Trực tiếp',
   reconnecting: 'Mất kết nối, đang nối lại…',
   ended: 'Chuyến giao đã kết thúc',
+  paused: 'Tạm thời chưa theo dõi được, đang cập nhật…',
   error: 'Không theo dõi được',
 }
 
@@ -61,10 +65,12 @@ export default function DeliveryTrackingPanel({
   audience = 'buyer',
   showHistory = true,
   orderStatus,
+  onStatusChange,
 }) {
   const [detail, setDetail] = useState({ status: 'loading', data: null, error: '' })
   const [route, setRoute] = useState([])
   const [reloadKey, setReloadKey] = useState(0)
+  const [orderTick, setOrderTick] = useState(0)
   const buyer = audience === 'buyer'
 
   const assignment = detail.data?.assignment
@@ -134,6 +140,49 @@ export default function DeliveryTrackingPanel({
   useEffect(() => {
     if (liveStatus && loadedStatus && liveStatus !== loadedStatus) setReloadKey((k) => k + 1)
   }, [liveStatus, loadedStatus])
+
+  // Kenh theo doi dong (chuyen ket thuc, hoac ve theo doi tam thoi khong cap duoc): tai lai chi
+  // tiet mot lan de biet trang thai chuyen thuc te.
+  const stopped = live.connection === 'ended' || live.connection === 'paused'
+  useEffect(() => {
+    if (stopped) setReloadKey((k) => k + 1)
+  }, [stopped])
+
+  // Bao trang cha tai lai don MOT lan moi khi trang thai server xac nhan doi (socket, ket thuc hay
+  // tai dinh ky deu dan toi day), de tieu de don khong dung o trang thai cu. Callback giu trong
+  // ref: nguoi goi truyen ham inline cung khong tao vong lap.
+  const onStatusChangeRef = useRef(onStatusChange)
+  useEffect(() => {
+    onStatusChangeRef.current = onStatusChange
+  })
+  const previousLoaded = useRef(loadedStatus)
+  useEffect(() => {
+    if (previousLoaded.current && loadedStatus && previousLoaded.current !== loadedStatus)
+      onStatusChangeRef.current?.()
+    previousLoaded.current = loadedStatus
+  }, [loadedStatus])
+
+  // Delivery Service luu trang thai chuyen truoc, Order Service cap nhat don sau khi nhan su kien:
+  // chuyen da xong ma don van PROCESSING / SHIPPED thi doc lai don co gioi han, gian cach tang dan.
+  const orderBehind =
+    Boolean(onStatusChange) &&
+    isTerminalStatus(loadedStatus) &&
+    ORDER_IN_FLIGHT_STATUSES.includes(orderStatus)
+  const orderRetry = useRef(0)
+  useEffect(() => {
+    if (!orderBehind) {
+      orderRetry.current = 0
+      return undefined
+    }
+    if (orderRetry.current >= ORDER_CATCH_UP_DELAYS_MS.length) return undefined
+    const delay = ORDER_CATCH_UP_DELAYS_MS[orderRetry.current]
+    const timer = setTimeout(() => {
+      orderRetry.current += 1
+      setOrderTick((tick) => tick + 1)
+      onStatusChangeRef.current?.()
+    }, delay)
+    return () => clearTimeout(timer)
+  }, [orderBehind, orderTick])
 
   const status = liveStatus || loadedStatus
   // Admin / shipper: ban do khi chuyen dang co GPS hoac da co hanh trinh.

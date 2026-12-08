@@ -8,15 +8,23 @@ import {
   listConversationMessages,
   listConversations,
   listMyTickets,
+  rateAnswer,
   sendChatMessage,
 } from '../services/api/chatbotApi'
+import { cancelOrder } from '../services/api/orderApi'
+import { CartContext } from '../cart/useCart'
 
 vi.mock('../services/api/chatbotApi', async (importOriginal) => ({
   ...(await importOriginal()),
   listConversationMessages: vi.fn(),
   listConversations: vi.fn(),
   listMyTickets: vi.fn(),
+  rateAnswer: vi.fn(),
   sendChatMessage: vi.fn(),
+}))
+vi.mock('../services/api/orderApi', async (importOriginal) => ({
+  ...(await importOriginal()),
+  cancelOrder: vi.fn(),
 }))
 
 const CONVERSATION = 'a'.repeat(32)
@@ -49,7 +57,7 @@ const openPanel = () => {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks()
+  vi.resetAllMocks()
   sessionStorage.clear()
   listConversations.mockResolvedValue([])
   listMyTickets.mockResolvedValue([])
@@ -288,6 +296,98 @@ describe('ChatWidget', () => {
         message: 'Câu hỏi mới',
         conversationId: null,
       }),
+    )
+  })
+
+  it('shows product cards, adds one to the cart and offers follow-up questions', async () => {
+    const addItem = vi.fn().mockResolvedValue(null)
+    sendChatMessage.mockResolvedValue(
+      reply({
+        intent: 'product_search',
+        reply: 'Mình tìm được 1 sản phẩm phù hợp',
+        sources: [],
+        products: [
+          {
+            id: 'p1',
+            shopId: 's1',
+            variantId: 'v1',
+            name: 'Áo polo nam',
+            price: 250000,
+            inStock: true,
+            rating: 4.5,
+            ratingCount: 3,
+          },
+        ],
+        suggestions: ['Sản phẩm 1 còn hàng không?'],
+      }),
+    )
+    render(
+      <AuthContext.Provider value={buyer}>
+        <CartContext.Provider value={{ addItem }}>
+          <MemoryRouter>
+            <ChatWidget />
+          </MemoryRouter>
+        </CartContext.Provider>
+      </AuthContext.Provider>,
+    )
+    const panel = openPanel()
+    fireEvent.click(within(panel).getByRole('button', { name: 'Tìm áo thun dưới 200k' }))
+    expect(await within(panel).findByRole('link', { name: /Áo polo nam/ })).toHaveAttribute(
+      'href',
+      '/products/p1',
+    )
+    fireEvent.click(within(panel).getByRole('button', { name: 'Thêm vào giỏ' }))
+    await waitFor(() =>
+      expect(addItem).toHaveBeenCalledWith({
+        productId: 'p1',
+        variantId: 'v1',
+        shopId: 's1',
+        quantity: 1,
+      }),
+    )
+    expect(await within(panel).findByRole('button', { name: 'Đã thêm vào giỏ' })).toBeDisabled()
+    expect(
+      within(within(panel).getByRole('group', { name: 'Hỏi tiếp' })).getByRole('button', {
+        name: 'Sản phẩm 1 còn hàng không?',
+      }),
+    ).toBeInTheDocument()
+  })
+
+  it('cancels an order only after a second confirmation', async () => {
+    const order = '01JC4X9Q2W5R8T6V8N0P4S6A2B'
+    sendChatMessage.mockResolvedValue(
+      reply({
+        intent: 'cancel_order',
+        reply: 'Bạn chắc chắn muốn hủy đơn?',
+        sources: [],
+        actions: [
+          { type: 'cancel_order', label: 'Hủy đơn', orderId: order, confirm: true },
+          { type: 'open_order', label: 'Xem đơn', orderId: order },
+        ],
+      }),
+    )
+    cancelOrder.mockResolvedValue({ id: order, status: 'CANCELLED' })
+    renderWidget(buyer)
+    const panel = openPanel()
+    fireEvent.click(within(panel).getByRole('button', { name: 'Hủy đơn hàng' }))
+    fireEvent.click(await within(panel).findByRole('button', { name: 'Hủy đơn' }))
+    expect(cancelOrder).not.toHaveBeenCalled()
+    fireEvent.click(within(panel).getByRole('button', { name: 'Xác nhận hủy' }))
+    expect(await within(panel).findByText('Đã hủy đơn #0P4S6A2B.')).toBeInTheDocument()
+    expect(cancelOrder).toHaveBeenCalledWith(order)
+  })
+
+  it('rates a saved answer', async () => {
+    sendChatMessage.mockResolvedValue(reply({ conversationId: CONVERSATION, messageId: 'm2' }))
+    rateAnswer.mockResolvedValue({ messageId: 'm2', rating: 'down' })
+    renderWidget(buyer)
+    const panel = openPanel()
+    fireEvent.click(within(panel).getByRole('button', { name: 'Chính sách đổi trả như thế nào?' }))
+    fireEvent.click(await within(panel).findByRole('button', { name: 'Câu trả lời chưa tốt' }))
+    await waitFor(() => expect(rateAnswer).toHaveBeenCalledWith('m2', 'down'))
+    expect(within(panel).getByRole('button', { name: 'Câu trả lời chưa tốt' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
     )
   })
 })

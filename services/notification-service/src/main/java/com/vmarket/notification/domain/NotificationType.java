@@ -34,5 +34,7 @@ public enum NotificationType {
 	/** Seller: shipper đã trả hàng hoàn về shop, cần xác nhận đã nhận lại. */
 	RETURN_DROPPED_OFF,
 	/** Admin: tự động phân công giao hàng thất bại, cần phân công tay. */
-	DELIVERY_NEEDS_DISPATCH
+	DELIVERY_NEEDS_DISPATCH,
+	/** Buyer: quản trị viên trả lời / đóng phiếu hỗ trợ mở từ trợ lý VMarket. */
+	SUPPORT_TICKET_REPLIED
 }

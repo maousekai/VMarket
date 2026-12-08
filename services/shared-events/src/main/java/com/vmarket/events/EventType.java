@@ -43,6 +43,8 @@ public final class EventType {
 	public static final String PAYMENT_FAILED = "PaymentFailed";
 	/** Payment Service phat khi hoan tien da duoc xac nhan. */
 	public static final String PAYMENT_REFUNDED = "PaymentRefunded";
+	/** Payment Service phat khi tien ve sau khi don het han/huy va da tao yeu cau hoan. */
+	public static final String LATE_PAYMENT_RECEIVED = "LatePaymentReceived";
 
 	/** Delivery Service phát khi phân công shipper. */
 	public static final String DELIVERY_ASSIGNED = "DeliveryAssigned";
@@ -57,6 +59,9 @@ public final class EventType {
 	/** Order Service phát khi có yêu cầu trả hàng / hoàn tất trả hàng. */
 	public static final String RETURN_REQUESTED = "ReturnRequested";
 	public static final String RETURN_RESOLVED = "ReturnResolved";
+
+	/** Chatbot Service (Python) phát khi quản trị viên trả lời / đóng phiếu hỗ trợ. Xem {@link SupportTicketReplied}. */
+	public static final String SUPPORT_TICKET_REPLIED = "SupportTicketReplied";
 
 	/** Hành vi xem (Recommendation), thêm giỏ (Cart), mua (Order) → Recommendation huấn luyện gợi ý. Xem {@link UserBehaviorTracked}. */
 	public static final String USER_BEHAVIOR_TRACKED = "UserBehaviorTracked";

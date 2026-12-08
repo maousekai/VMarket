@@ -570,6 +570,9 @@ test('expired refresh returns to login; returnTo only accepts internal authorize
 test('role dropdown and direct-route guards use real roles', async ({ page }) => {
   const account = await createAccount(page.request, { roles: ['ADMIN', 'SHIPPER'] })
   await login(page, account)
+  // Admins land in the admin area after login; the role dropdown lives in the storefront header.
+  await expect(page).toHaveURL(/\/admin/)
+  await page.goto('/')
   await openAccountMenu(page)
   await expect(page.getByRole('menuitem', { name: 'Hồ sơ cá nhân', exact: true })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: 'Khu vực quản trị', exact: true })).toBeVisible()

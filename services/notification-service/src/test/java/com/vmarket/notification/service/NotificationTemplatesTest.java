@@ -39,6 +39,15 @@ class NotificationTemplatesTest {
 	}
 
 	@Test
+	void supportTicketClosedByAdminSaysClosedNotAnswered() {
+		var closed = templates.supportTicketReplied("ABC123DEF456", true, null);
+		assertThat(closed.title()).isEqualTo("Phiếu hỗ trợ đã được giải quyết");
+		assertThat(closed.body()).startsWith("Quản trị viên VMarket đã đóng phiếu #ABC123DEF456");
+		var answered = templates.supportTicketReplied("ABC123DEF456", false, "Shop sẽ gửi bù");
+		assertThat(answered.body()).isEqualTo("Quản trị viên VMarket đã trả lời phiếu #ABC123DEF456: \"Shop sẽ gửi bù\"");
+	}
+
+	@Test
 	void onlinePaymentOrderAsksBuyerToPay() {
 		assertThat(templates.orderPlaced(order("VNPAY")).body()).contains("hoàn tất thanh toán");
 	}

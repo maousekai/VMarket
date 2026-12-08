@@ -224,7 +224,9 @@ export default function AdminShopsPage() {
                 <p className="admin-users__empty">
                   {filters.keyword
                     ? 'Không tìm thấy gian hàng phù hợp.'
-                    : 'Không có gian hàng ở trạng thái này.'}
+                    : filters.status === 'PENDING'
+                      ? 'Không còn hồ sơ nào chờ duyệt. Các gian hàng đã duyệt nằm ở tab “Đang hoạt động”.'
+                      : 'Không có gian hàng ở trạng thái này.'}
                 </p>
               </div>
             ) : (
@@ -288,7 +290,9 @@ export default function AdminShopsPage() {
             )}
             <div className="admin-users__footer">
               <span>
-                Hiển thị {from}–{to} trong số {result.totalElements} gian hàng
+                {result.totalElements
+                  ? `Hiển thị ${from}–${to} trong số ${result.totalElements} gian hàng`
+                  : '0 gian hàng'}
               </span>
               <div className="admin-users__pager">
                 <button
