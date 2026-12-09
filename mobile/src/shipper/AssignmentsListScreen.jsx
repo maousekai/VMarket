@@ -1,21 +1,24 @@
-import { useState } from 'react'
-import { Linking, Text, View } from 'react-native'
+import { useEffect, useState } from 'react'
+import { Linking, Pressable, Text, View } from 'react-native'
 import { router } from 'expo-router'
 import { Phone, Truck, WifiOff } from 'lucide-react-native'
-import { formatMoney, shortOrderId } from '../api/deliveryApi'
+import { formatMoney, isPendingOffer, shortOrderId } from '../api/deliveryApi'
 import {
   Button,
   EmptyState,
   IconButton,
   Loading,
   RouteTimeline,
+  Notice,
   Screen,
+  Section,
   SegmentedTabs,
   StatusPill,
 } from '../components/ui'
 import { DELIVERY_STATUS_LABELS, isReturnStatus, MAX_ATTEMPTS, telUrl } from '../deliveryStatus'
 import { makeStyles, radius, spacing, type, useTheme } from '../theme'
 import { badgeTone } from './AssignmentDetail'
+import { offerCountdown, useNow, useOfferActions } from './offers'
 import ShiftBar from './ShiftBar'
 import ShipperActions from './ShipperBar'
 import { useShipper } from './ShipperProvider'
@@ -113,12 +116,93 @@ function TripCard({ assignment }) {
   )
 }
 
+/** Lo trinh rut gon cua mot chuyen chua bat dau: cac shop can lay -> nguoi nhan. */
+const plannedSteps = (assignment) => [
+  ...(assignment.pickups || []).map((shop) => ({
+    key: shop.shop_id,
+    title: shop.name || 'Gian hàng',
+    subtitle: shop.address || null,
+    state: 'todo',
+  })),
+  ...(assignment.recipient
+    ? [
+        {
+          key: 'recipient',
+          title: assignment.recipient.name || 'Người nhận',
+          subtitle: assignment.recipient.address || null,
+          state: 'todo',
+        },
+      ]
+    : []),
+]
+
+/** The loi moi (muc 6.2): dem nguoc 5 phut, COD, lo trinh, Tu choi / Nhan don. */
+function OfferCard({ assignment, now, onAccepted, onGone }) {
+  const styles = useStyles()
+  const { accept, decline, busy, error } = useOfferActions(assignment, { onAccepted, onGone })
+  const left = offerCountdown(assignment, now)
+  const cod = assignment.paymentMethod === 'COD' && Number(assignment.codAmount) > 0
+  const code = shortOrderId(assignment.orderId)
+  return (
+    <View style={[styles.card, styles.offer]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Xem đơn mời ${code}`}
+        onPress={() => router.push({ pathname: '/assignment/[id]', params: { id: assignment.id } })}
+        style={styles.offerBody}
+      >
+        <View style={styles.head}>
+          <View style={styles.flex}>
+            <Text style={styles.code}>{code}</Text>
+            <StatusPill label={left ? `Còn ${left}` : 'Hết hạn'} tone="warning" />
+          </View>
+          <Text style={[styles.money, !cod && styles.moneyMuted]}>
+            {cod ? `COD ${formatMoney(assignment.codAmount)}` : 'Đã thanh toán trước'}
+          </Text>
+        </View>
+        <RouteTimeline steps={plannedSteps(assignment)} />
+      </Pressable>
+      {error ? <Notice tone="danger">{error}</Notice> : null}
+      <View style={styles.actions}>
+        <Button
+          title="Từ chối"
+          variant="secondary"
+          size="sm"
+          style={styles.flex}
+          loading={busy === 'decline'}
+          disabled={Boolean(busy)}
+          onPress={decline}
+        />
+        <Button
+          title="Nhận đơn"
+          size="sm"
+          style={styles.flex}
+          loading={busy === 'accept'}
+          disabled={Boolean(busy) || !left}
+          onPress={accept}
+        />
+      </View>
+    </View>
+  )
+}
+
 /** Tab "Don giao" cua shipper (UC-23): ca lam viec, trang thai GPS, loc buoc, chuyen dang xu ly. */
 export default function AssignmentsListScreen() {
   const styles = useStyles()
-  const { status, items, error, load, revision, tracking } = useShipper()
+  const { status, items: all, error, load, revision, tracking, onChanged } = useShipper()
   const [refreshing, setRefreshing] = useState(false)
   const [filter, setFilter] = useState('all')
+  const offers = all.filter(isPendingOffer)
+  const items = all.filter((item) => !isPendingOffer(item))
+  const now = useNow(offers.length > 0)
+  const expired = offers.some((offer) => !offerCountdown(offer, now))
+
+  // Loi moi het han: server chuyen don cho nguoi khac trong vai giay, tai lai de don bien mat.
+  useEffect(() => {
+    if (!expired) return undefined
+    const timer = setTimeout(load, 6000)
+    return () => clearTimeout(timer)
+  }, [expired, load, revision])
 
   async function refresh() {
     setRefreshing(true)
@@ -161,24 +245,47 @@ export default function AssignmentsListScreen() {
           action={<Button title="Thử lại" onPress={refresh} />}
         />
       )}
-      {status !== 'loading' && !visible.length && status !== 'error' && (
+      {offers.length ? (
+        <Section title="Chờ bạn nhận" meta={`${offers.length} đơn`}>
+          {offers.map((assignment) => (
+            <OfferCard
+              key={assignment.id}
+              assignment={assignment}
+              now={now}
+              onAccepted={onChanged}
+              onGone={load}
+            />
+          ))}
+        </Section>
+      ) : null}
+      {status !== 'loading' && !visible.length && status !== 'error' && !offers.length && (
         <EmptyState
           icon={Truck}
           title={items.length ? 'Không có chuyến ở bước này' : 'Chưa có chuyến nào cần giao'}
           message={
-            items.length ? null : 'Bắt đầu ca để hệ thống tự phân công đơn trong khu vực của bạn.'
+            items.length
+              ? null
+              : 'Bắt đầu ca để nhận lời mời giao đơn trong khu vực của bạn. Mỗi lời mời có 5 phút để nhận.'
           }
         />
       )}
-      {visible.map((assignment) => (
-        <TripCard key={assignment.id} assignment={assignment} />
-      ))}
+      {offers.length && visible.length ? (
+        <Section title="Chuyến của bạn" meta={`${visible.length} chuyến`}>
+          {visible.map((assignment) => (
+            <TripCard key={assignment.id} assignment={assignment} />
+          ))}
+        </Section>
+      ) : (
+        visible.map((assignment) => <TripCard key={assignment.id} assignment={assignment} />)
+      )}
     </Screen>
   )
 }
 
 const useStyles = makeStyles((colors) => ({
   tabs: { marginHorizontal: -spacing(4) },
+  offer: { borderColor: colors.primary },
+  offerBody: { gap: spacing(3) },
   card: {
     backgroundColor: colors.surface,
     borderRadius: radius.md,

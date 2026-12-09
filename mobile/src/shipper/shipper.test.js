@@ -12,8 +12,10 @@ import HistoryScreen from './HistoryScreen'
 import { resetThrottleForTests } from './locationTracking'
 import { GPS_STALL_MS, ShipperProvider } from './ShipperProvider'
 import {
+  acceptAssignment,
   confirmPickup,
   confirmReturn,
+  declineAssignment,
   endShift,
   getShift,
   listMyAssignments,
@@ -26,6 +28,8 @@ import { getProduct } from '../api/shopApi'
 
 jest.mock('../api/deliveryApi', () => ({
   ...jest.requireActual('../api/deliveryApi'),
+  acceptAssignment: jest.fn(),
+  declineAssignment: jest.fn(),
   confirmPickup: jest.fn(),
   confirmReturn: jest.fn(),
   listMyAssignments: jest.fn(),
@@ -426,7 +430,85 @@ describe('GPS sharing', () => {
   })
 })
 
+/** Loi moi con ~4 phut de nhan. */
+const offer = (overrides = {}) =>
+  trip({
+    accepted: false,
+    offerExpiresAt: new Date(Date.now() + 4 * 60_000 + 30_000).toISOString(),
+    ...overrides,
+  })
+
+describe('delivery offers', () => {
+  it('lists an offer with its countdown and accepting turns it into a trip', async () => {
+    listMyAssignments.mockResolvedValue([offer()])
+    acceptAssignment.mockResolvedValue(trip({ accepted: true, version: 4 }))
+    await renderList()
+    expect(await screen.findByText('Chờ bạn nhận')).toBeTruthy()
+    expect(screen.getByText(/^Còn 04:/)).toBeTruthy()
+    expect(screen.queryByText('Xem chi tiết đơn')).toBeNull()
+    await fireEvent.press(screen.getByText('Nhận đơn'))
+    expect(acceptAssignment).toHaveBeenCalledWith('a1', 3)
+    expect(await screen.findByText('Xem chi tiết đơn')).toBeTruthy()
+    expect(screen.queryByText('Chờ bạn nhận')).toBeNull()
+  })
+
+  it('asks before declining and reloads the list afterwards', async () => {
+    listMyAssignments.mockResolvedValueOnce([offer()]).mockResolvedValue([])
+    declineAssignment.mockResolvedValue({ id: 'a1', declined: true })
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
+    await renderList()
+    await fireEvent.press(await screen.findByText('Từ chối'))
+    const [title, , buttons] = alert.mock.calls[0]
+    expect(title).toBe('Từ chối đơn #000ABCD1?')
+    expect(declineAssignment).not.toHaveBeenCalled()
+    await act(async () => {
+      await buttons.find((button) => button.text === 'Từ chối').onPress()
+    })
+    expect(declineAssignment).toHaveBeenCalledWith('a1', 3)
+    expect(await screen.findByText('Chưa có chuyến nào cần giao')).toBeTruthy()
+    alert.mockRestore()
+  })
+
+  it('hides pickup in the detail until the offer is accepted', async () => {
+    listMyAssignments.mockResolvedValue([offer()])
+    await renderDetail()
+    expect(await screen.findByText('Đơn mời bạn giao')).toBeTruthy()
+    expect(screen.getByText(/để nhận đơn\. Hết giờ/)).toBeTruthy()
+    expect(screen.queryByText('Đã lấy hàng ở shop này')).toBeNull()
+    expect(screen.getByText('Nhận đơn')).toBeTruthy()
+  })
+
+  it('disables accepting once the offer has expired', async () => {
+    listMyAssignments.mockResolvedValue([
+      offer({ offerExpiresAt: new Date(Date.now() - 1000).toISOString() }),
+    ])
+    await renderList()
+    expect(await screen.findByText('Hết hạn')).toBeTruthy()
+    await fireEvent.press(screen.getByText('Nhận đơn'))
+    expect(acceptAssignment).not.toHaveBeenCalled()
+  })
+})
+
 describe('history', () => {
+  it('filters finished trips by end status on the server', async () => {
+    listMyAssignments
+      .mockResolvedValueOnce([trip({ id: 'd1', status: 'DELIVERED' })])
+      .mockResolvedValueOnce([])
+    await render(<HistoryScreen />)
+    expect((await screen.findAllByText('Đã giao')).length).toBe(2)
+    await fireEvent.press(screen.getByText('Đã hoàn về shop'))
+    await waitFor(() =>
+      expect(listMyAssignments).toHaveBeenLastCalledWith({
+        scope: 'finished',
+        status: 'RETURNED',
+        page: 0,
+        size: 20,
+        signal: expect.anything(),
+      }),
+    )
+    expect(await screen.findByText('Không có chuyến ở trạng thái này')).toBeTruthy()
+  })
+
   it('pages finished trips and shows each journey', async () => {
     const finished = Array.from({ length: 20 }, (_, index) =>
       trip({

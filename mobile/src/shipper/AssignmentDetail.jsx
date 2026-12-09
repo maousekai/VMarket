@@ -7,6 +7,7 @@ import {
   confirmPickup,
   confirmReturn,
   formatMoney,
+  isPendingOffer,
   isTerminalStatus,
   retryAssignment,
   serverNow,
@@ -20,6 +21,7 @@ import {
   Body,
   Button,
   Card,
+  goBack,
   Heading,
   Label,
   Lines,
@@ -37,6 +39,7 @@ import {
 } from '../deliveryStatus'
 import { makeStyles, radius, spacing, type } from '../theme'
 import { DeliverSheet, FailSheet } from './ActionSheet'
+import { offerCountdown, useNow, useOfferActions } from './offers'
 import { openLocationSettings } from './TrackingBanner'
 
 export const badgeTone = (status) =>
@@ -50,6 +53,7 @@ export const badgeTone = (status) =>
 export function stepTitle(assignment) {
   switch (assignment.status) {
     case 'ASSIGNED':
+      if (isPendingOffer(assignment)) return 'Đơn mời bạn giao'
       return (assignment.pickups || []).some((shop) => shop.picked_up_at)
         ? 'Lấy hàng'
         : 'Chi tiết đơn được phân công'
@@ -139,7 +143,7 @@ function ShopStop({ assignment, shop, products, busy, onPickup, onReturn, onErro
         />
       ) : assignment.status === 'RETURNING' ? (
         <Button title="Đã trả hàng ở shop này" disabled={busy} onPress={() => onReturn(shop)} />
-      ) : assignment.status === 'ASSIGNED' ? (
+      ) : assignment.status === 'ASSIGNED' && !isPendingOffer(assignment) ? (
         <Button title="Đã lấy hàng ở shop này" disabled={busy} onPress={() => onPickup(shop)} />
       ) : null}
     </>
@@ -182,6 +186,7 @@ function RetryButton({ earliest, busy, onPress }) {
 
 /** Huong dan ngan duoi cac the, theo buoc (giong cac frame Figma). */
 function stepHint(assignment) {
+  if (isPendingOffer(assignment)) return ''
   switch (assignment.status) {
     case 'ASSIGNED':
       return 'Hệ thống đã phân công đơn này cho bạn theo khu vực. Đến từng gian hàng để lấy hàng; kiểm tra đúng mặt hàng, số lượng và tình trạng gói hàng.'
@@ -215,6 +220,17 @@ export default function AssignmentDetail({ assignment, onChanged, onStale, heade
     (assignment.pickups || []).flatMap((shop) => (shop.items || []).map((item) => item.productId)),
   )
   const hint = stepHint(assignment)
+  const pending = isPendingOffer(assignment)
+  const now = useNow(pending)
+  const left = pending ? offerCountdown(assignment, now) : null
+  const offer = useOfferActions(assignment, {
+    onAccepted: onChanged,
+    // Da tu choi / het han: don khong con cua minh, tai lai roi quay ve danh sach.
+    onGone: () => {
+      onStale()
+      goBack('/')
+    },
+  })
 
   async function run(action) {
     setBusy(true)
@@ -338,8 +354,10 @@ export default function AssignmentDetail({ assignment, onChanged, onStale, heade
           <Heading>{stepTitle(assignment)}</Heading>
           <Label>{orderLine(assignment)}</Label>
           <StatusPill
-            label={DELIVERY_STATUS_LABELS[assignment.status] || assignment.status}
-            tone={badgeTone(assignment.status)}
+            label={
+              pending ? 'Chờ nhận' : DELIVERY_STATUS_LABELS[assignment.status] || assignment.status
+            }
+            tone={pending ? 'warning' : badgeTone(assignment.status)}
           />
           <Body muted>{[attempts, area].filter(Boolean).join(' · ')}</Body>
           {assignment.assignedAt ? (
@@ -385,12 +403,40 @@ export default function AssignmentDetail({ assignment, onChanged, onStale, heade
           </Card>
         )}
 
+        {pending ? (
+          <Notice tone="warning">
+            {left
+              ? `Còn ${left} để nhận đơn. Hết giờ, đơn tự chuyển cho shipper khác trong khu.`
+              : 'Lời mời đã hết hạn, đơn đang chuyển cho shipper khác.'}
+          </Notice>
+        ) : null}
+        {offer.error ? <Notice tone="danger">{offer.error}</Notice> : null}
         {hint ? <Body muted>{hint}</Body> : null}
         {error && !sheet ? <Notice tone="danger">{error}</Notice> : null}
         {locationOff && <Button title="Bật định vị" onPress={openLocationSettings} />}
         {children}
       </ScrollView>
-      {actions.length ? (
+      {pending ? (
+        <ActionBar>
+          <Button
+            title="Từ chối"
+            size="lg"
+            variant="secondary"
+            style={styles.flex}
+            loading={offer.busy === 'decline'}
+            disabled={Boolean(offer.busy)}
+            onPress={offer.decline}
+          />
+          <Button
+            title="Nhận đơn"
+            size="lg"
+            style={styles.flex}
+            loading={offer.busy === 'accept'}
+            disabled={Boolean(offer.busy) || !left}
+            onPress={offer.accept}
+          />
+        </ActionBar>
+      ) : actions.length ? (
         <ActionBar>
           {actions.map((action) =>
             action.kind === 'retry' ? (
