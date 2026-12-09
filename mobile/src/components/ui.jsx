@@ -545,7 +545,8 @@ export function BottomNav({ state, descriptors, navigateToTab, insets }) {
             style={styles.navItem}
           >
             <View style={[styles.navPill, active && styles.navPillActive]}>
-              {typeof TabIcon === 'function' ? (
+              {/* Icon lucide la forwardRef (typeof 'object'), khong phai function. */}
+              {TabIcon ? (
                 <TabIcon
                   size={24}
                   color={active ? colors.onPrimaryContainer : colors.muted}
