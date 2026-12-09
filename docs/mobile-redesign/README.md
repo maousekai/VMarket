@@ -284,6 +284,13 @@ không đóng khung.
   "−/+" làm icon.
 - Ảnh sản phẩm tỉ lệ **1:1** trong lưới, **4:3** ở carousel chi tiết, 64×64 trong giỏ/đơn; nền
   `surfaceVariant` khi chưa tải (skeleton), không viền.
+- **Icon app** (launcher, một icon cho cả người mua và shipper):
+  - nền `accent` chuyển #FB923C → #EA580C, trên đó là túi mua sắm trắng giống logo trong app, chữ **V** khoét lộ nền;
+  - hình nằm trong vùng an toàn 66/108dp nên mask tròn hay squircle đều không cắt; có bản mono cho Android 13;
+  - nguồn `mobile/assets/app-icon.svg`, các PNG `icon`, `android-icon-*` và `favicon` đều render từ file này;
+  - xem mục "Icon ứng dụng" trong mockup.
+- Tab bar: icon lucide là `forwardRef` (object), `BottomNav` vẽ mọi `tabBarIcon` có giá trị, không chỉ
+  function (lỗi cũ: mất toàn bộ icon tab).
 
 ### 4.6 Bộ component mới (thay/ mở rộng `components/ui.jsx`)
 
