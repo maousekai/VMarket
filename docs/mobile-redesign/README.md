@@ -79,23 +79,28 @@ Nguyên tắc: mockup chỉ vẽ thứ backend `dev` đã có API; app chỉ là
 | 44, 53 | Khu phụ trách của shipper | Shipper không đọc được khu của mình qua API |
 | 35, 53 | "Giao diện", "Hướng dẫn giao hàng" | Không cần backend nhưng app chưa có, bỏ để không phải làm thêm |
 
-**Backend có nhưng app chưa làm** (giữ trong mockup, chưa build):
+**Backend có, app đã làm (đợt 3):**
 
 | Màn | Tính năng | API |
 |---|---|---|
-| 01, 05 | Khách xem hàng không đăng nhập | Gateway `public-get-paths` cho products, shops, reviews, search, recommendations |
-| 06, 12, 16, 19 | Dành cho bạn, Sản phẩm tương tự, Tìm tương tự | `/api/ai/recommendations/for-you`, `/similar/{id}` |
-| 09 | Gợi ý khi gõ | `/api/ai/search/suggestions` |
-| 13, 14 | Tìm bằng ảnh (cần `expo-image-picker`) | `POST /api/ai/search/image` (có `similarity`) |
-| 16, 17 | Khối đánh giá, trang gian hàng | `/api/reviews/products/{id}`, `/summary`, `/api/shops/{id}`, `GET /api/products?shopId=` |
-| 28, 33 | Viết đánh giá (ảnh cần image-picker) | `POST /api/reviews`, `/api/reviews/media` |
-| 28, 34 | Trả hàng (minh chứng cần image-picker) | `POST /api/orders/{id}/returns`, `/returns/evidence` |
-| 36 | Đổi ảnh đại diện (cần image-picker) | `POST /api/users/me/avatar` |
-| 42, 43 | Trợ lý VMarket | `/api/ai/chat/messages`, `/messages/{id}/feedback` |
-| 53 | Đổi mật khẩu cho shipper | `PUT /api/users/me/password` (mọi vai trò đã đăng nhập) |
+| 01, 05 | Khách xem hàng: "Xem hàng trước" ở màn đăng nhập; Trang chủ, Danh mục, tìm kiếm, sản phẩm, gian hàng, đánh giá không cần tài khoản; giỏ, thông báo, mua, tìm bằng ảnh, tab Đơn hàng / Tài khoản chuyển sang đăng nhập | Gateway `public-get-paths` (chỉ GET; tìm bằng ảnh là POST nên cần đăng nhập) |
+| 06 | Dành cho bạn (ẩn khi rỗng / lỗi) | `/api/ai/recommendations/for-you` |
+| 09 | Gợi ý tên sản phẩm khi gõ | `/api/ai/search/suggestions` |
+| 13, 14 | Tìm bằng ảnh (chụp / thư viện) | `POST /api/ai/search/image` |
+| 16 | Khối đánh giá (điểm, phân bố, 2 nhận xét) + màn tất cả đánh giá lọc theo sao | `/api/reviews/products/{id}`, `/summary` |
+| 17 | Trang gian hàng: bìa, logo, điểm, tỉnh/thành, số sản phẩm, thời gian trên VMarket; tab Sản phẩm / Đánh giá / Giới thiệu | `/api/shops/{id}`, `/api/products?shopId=`, `/api/reviews/shops/{id}` |
+| 28, 33 | Viết đánh giá (1–5 sao, nhận xét, ≤5 ảnh), "Đã đánh giá" theo từng sản phẩm | `POST /api/reviews`, `/api/reviews/media`, `/api/reviews/me?orderId=` |
+| 28, 34 | Trả hàng (chọn món + số lượng, 4 lý do + Khác, ≤5 ảnh), trạng thái yêu cầu, khiếu nại khi bị từ chối | `POST /api/orders/{id}/returns`, `/returns/evidence`, `/returns/{id}/dispute` |
+| 28 | "Đã nhận hàng" (DELIVERED → COMPLETED) | `POST /api/orders/{id}/complete` |
+| 36 | Đổi ảnh đại diện | `POST /api/users/me/avatar` rồi `PUT /api/users/me` |
+| 42, 43 | Trợ lý VMarket: thẻ sản phẩm + thêm giỏ, nút hành động (huỷ đơn có xác nhận), 👍/👎, gợi ý hỏi tiếp, lịch sử hội thoại; bỏ qua `open_tickets` | `/api/ai/chat/messages`, `/conversations`, `/messages/{id}/feedback` |
+| 53 | Đổi mật khẩu cho shipper | `PUT /api/users/me/password` |
 
-**Đã làm trong app đợt này:** cài đặt thông báo (email theo nhóm), checklist mật khẩu (đổi mật khẩu,
-đăng ký, đặt lại), bỏ dòng đổi email, bỏ "tối ưu pin" trong hướng dẫn shipper.
+Ảnh dùng `expo-image-picker` (thêm vào `package.json` + plugin quyền trong `app.json`): **phải build lại APK**
+vì là module native.
+
+**Đợt 2:** cài đặt thông báo (email theo nhóm), checklist mật khẩu (đổi mật khẩu, đăng ký, đặt lại),
+bỏ dòng đổi email, bỏ "tối ưu pin" trong hướng dẫn shipper.
 
 ## 1. Kết luận nhanh
 
