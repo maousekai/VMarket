@@ -8,6 +8,8 @@ import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
+import java.time.Duration;
+
 @ConfigurationProperties("app.delivery")
 @Validated
 @Getter
@@ -38,4 +40,7 @@ public class DeliveryProperties {
 
     @Min(0)
     private long stockWaitMillis = 1000;
+
+    /** Loi moi nhan don het han sau khoang nay thi moi shipper ke tiep. */
+    @NotNull private Duration offerTimeout = Duration.ofMinutes(5);
 }

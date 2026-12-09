@@ -31,4 +31,12 @@ public class Assignment {
     private Instant gpsSourceAt;
     /** Luc shipper tra hang xong cho moi shop (RETURN_DROPPED_OFF). */
     private Instant droppedOffAt;
+    /** Loi moi gui cho shipper luc nao; acceptedAt null = shipper chua nhan don. */
+    private Instant offeredAt;
+    private Instant acceptedAt;
+
+    /** Da co shipper nhung shipper chua bam Nhan don. */
+    public boolean pendingOffer() {
+        return status == DeliveryStatus.ASSIGNED && shipperId != null && acceptedAt == null;
+    }
 }

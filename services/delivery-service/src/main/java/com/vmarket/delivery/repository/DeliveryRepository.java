@@ -65,6 +65,8 @@ public class DeliveryRepository {
         a.setGpsSource(r.getString("gps_source"));
         a.setGpsSourceAt(instant(r, "gps_source_at"));
         a.setDroppedOffAt(instant(r, "dropped_off_at"));
+        a.setOfferedAt(instant(r, "offered_at"));
+        a.setAcceptedAt(instant(r, "accepted_at"));
         return a;
     }
 
@@ -129,7 +131,8 @@ values (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
                 """
 update delivery_assignments set shipper_id=?, status=?, attempt=?, version=?, latitude=?, longitude=?,
     location_at=?, location_sequence=?, tracking_sequence=?, failure_reason_code=?, last_failed_at=?,
-    needs_attention=?, gps_source=?, gps_source_at=?, dropped_off_at=?, updated_at=CURRENT_TIMESTAMP
+    needs_attention=?, gps_source=?, gps_source_at=?, dropped_off_at=?, offered_at=?, accepted_at=?,
+    updated_at=CURRENT_TIMESTAMP
 where id=?
 """,
                 a.getShipperId(),
@@ -147,7 +150,47 @@ where id=?
                 a.getGpsSource(),
                 ts(a.getGpsSourceAt()),
                 ts(a.getDroppedOffAt()),
+                ts(a.getOfferedAt()),
+                ts(a.getAcceptedAt()),
                 a.getId());
+    }
+
+    /** Shipper tu choi hoac de het han loi moi: khong tu dong moi lai nguoi nay cho chuyen nay. */
+    public void decline(String assignment, String shipper, String reason, Instant at) {
+        jdbc.update(
+                """
+                insert into delivery_offer_declines(assignment_id, shipper_id, reason, declined_at)
+                select ?, ?, ?, ? where not exists (select 1 from delivery_offer_declines
+                    where assignment_id=? and shipper_id=?)
+                """,
+                assignment,
+                shipper,
+                reason,
+                Timestamp.from(at),
+                assignment,
+                shipper);
+    }
+
+    public boolean declined(String assignment, String shipper) {
+        Integer n =
+                jdbc.queryForObject(
+                        "select count(*) from delivery_offer_declines where assignment_id=? and"
+                                + " shipper_id=?",
+                        Integer.class,
+                        assignment,
+                        shipper);
+        return n != null && n > 0;
+    }
+
+    /** Loi moi chua nhan da qua han (gui truoc moc `before`). */
+    public List<String> expiredOffers(Instant before, int limit) {
+        return jdbc.queryForList(
+                "select id from delivery_assignments where status='ASSIGNED' and accepted_at is"
+                        + " null and shipper_id is not null and offered_at <= ? order by"
+                        + " offered_at, id limit ?",
+                String.class,
+                Timestamp.from(before),
+                limit);
     }
 
     private static Timestamp ts(Instant value) {
@@ -172,6 +215,12 @@ where id=?
      * de khong chuyen dang chay nao roi sang trang sau; finished = da xong, phan trang.
      */
     public List<Assignment> assigned(String shipper, String scope, int page, int size) {
+        return assigned(shipper, scope, null, page, size);
+    }
+
+    /** status: loc chuyen da xong theo mot trang thai ket thuc (null = tat ca). */
+    public List<Assignment> assigned(
+            String shipper, String scope, String status, int page, int size) {
         if ("active".equals(scope))
             return jdbc.query(
                     "select * from delivery_assignments where shipper_id = ? and status in "
@@ -179,6 +228,15 @@ where id=?
                             + " order by created_at, id limit 200",
                     this::map,
                     shipper);
+        if (status != null)
+            return jdbc.query(
+                    "select * from delivery_assignments where shipper_id = ? and status = ?"
+                            + " order by updated_at desc, id limit ? offset ?",
+                    this::map,
+                    shipper,
+                    status,
+                    size,
+                    (long) page * size);
         return jdbc.query(
                 "select * from delivery_assignments where shipper_id = ? and status not in "
                         + ACTIVE_STATUSES
@@ -262,7 +320,7 @@ where id=?
                 .orElseThrow(() -> ApiException.notFound("SHIPPER_NOT_FOUND", "Không có shipper"));
     }
 
-    public List<String> candidates(String province, String district) {
+    public List<String> candidates(String assignment, String province, String district) {
         // Khong xac dinh duoc khu (phuong la): khong tu gan bua, de admin phan cong tay.
         if (district == null || district.isBlank()) return List.of();
         return jdbc.queryForList(
@@ -271,11 +329,14 @@ where id=?
                     and d.status not in ('DELIVERED','RETURNED')
                 where s.active=true and s.on_shift=true and s.province=?
                     and (s.district=? or s.district is null or s.district='')
+                    and not exists (select 1 from delivery_offer_declines o
+                        where o.assignment_id=? and o.shipper_id=s.id)
                 group by s.id, s.district order by case when s.district=? then 0 else 1 end, count(d.id), s.id
                 """,
                 String.class,
                 province,
                 district,
+                assignment,
                 district);
     }
 

@@ -84,6 +84,7 @@ class DeliveryApiTest {
                         "route_logs",
                         "delivery_status_history",
                         "delivery_handoffs",
+                        "delivery_offer_declines",
                         "delivery_assignments",
                         "shippers")) jdbc.update("delete from " + table);
         jdbc.update(
@@ -145,7 +146,7 @@ class DeliveryApiTest {
                         .getRequestURI();
         var matcher =
                 java.util.regex.Pattern.compile(
-                                "/assignments/([^/]+)/(status|assign|retry|return|return-dropped-off|pickups/[^/]+|returns/[^/]+)$")
+                                "/assignments/([^/]+)/(status|assign|retry|return|return-dropped-off|accept|decline|pickups/[^/]+|returns/[^/]+)$")
                         .matcher(uri);
         if (matcher.find()) {
             var node =
@@ -190,8 +191,19 @@ class DeliveryApiTest {
     /** Bo qua dieu kien 2 gio khi giao lai (test RETRY_TOO_EARLY tat co nay). */
     private boolean skipRetryWait = true;
 
+    /** Shipper nhan loi moi (bo qua ket qua: chuyen co the da nhan hoac khong con la loi moi). */
+    private ResultActions accept(String id, String shipper) throws Exception {
+        return call(
+                post("/api/delivery/shipper/assignments/{id}/accept", id),
+                shipper,
+                "SHIPPER",
+                null);
+    }
+
     private void state(String id, String next) throws Exception {
         if (next.equals("PICKED_UP")) {
+            var current = repo.find(id, false);
+            if (current.getShipperId() != null) accept(id, current.getShipperId());
             // Lay hang theo tung shop: xac nhan du moi shop thi chuyen PICKED_UP.
             for (var h : repo.handoffs(id))
                 call(
@@ -1293,6 +1305,8 @@ class DeliveryApiTest {
                         "orderSnapshot",
                         "codAmount",
                         "totalAmount");
+        accept(repo.findOrder(ORDER, false).orElseThrow().getId(), SHIPPER)
+                .andExpect(status().isOk());
         var buyer =
                 call(get("/api/delivery/orders/{id}", ORDER), BUYER, "BUYER", null)
                         .andExpect(status().isOk())
@@ -1888,7 +1902,7 @@ class DeliveryApiTest {
 
         // Shipper toàn tỉnh có 0 đơn (rảnh hơn)
         // Khi đơn chỉ định quận 'hai chau', candidates phải ưu tiên shipper chuyên quận
-        var candidates = repo.candidates("da nang", "hai chau");
+        var candidates = repo.candidates("none", "da nang", "hai chau");
         assertThat(candidates).startsWith(SHIPPER);
 
         var snapshot2 = (tools.jackson.databind.node.ObjectNode) order("COD", false);
@@ -1934,6 +1948,7 @@ class DeliveryApiTest {
 
     private org.springframework.test.web.servlet.ResultActions pickup(String id, String shop)
             throws Exception {
+        if (SHIPPER.equals(repo.find(id, false).getShipperId())) accept(id, SHIPPER);
         return call(
                 post("/api/delivery/shipper/assignments/{id}/pickups/{shop}", id, shop),
                 SHIPPER,
@@ -2109,6 +2124,7 @@ class DeliveryApiTest {
     @Test
     void buyerSeesLocationOnlyOnTheWayAndShipperContactUntilDelivered() throws Exception {
         String id = handoff();
+        accept(id, SHIPPER).andExpect(status().isOk());
         call(get("/api/delivery/orders/{id}", ORDER), BUYER, "BUYER", null)
                 .andExpect(jsonPath("$.assignment.shipper.phone").value("0901234567"))
                 .andExpect(jsonPath("$.assignment.location").value(nullValue()));
@@ -2193,6 +2209,121 @@ class DeliveryApiTest {
                         "SHIPPER",
                         "{\"latitude\":16.05,\"longitude\":108.2}")
                 .andExpect(status().isForbidden());
+    }
+
+    // ---------------------------------------------------------------- loi moi nhan don
+
+    @Test
+    void offerMustBeAcceptedBeforePickupAndBuyerSeesShipperOnlyAfterwards() throws Exception {
+        insertBackup(false);
+        String id = handoff();
+        call(get("/api/delivery/shipper/assignments?scope=active"), SHIPPER, "SHIPPER", null)
+                .andExpect(jsonPath("$[0].accepted").value(false))
+                .andExpect(jsonPath("$[0].offerExpiresAt").exists());
+        call(get("/api/delivery/orders/{id}", ORDER), BUYER, "BUYER", null)
+                .andExpect(jsonPath("$.assignment.shipper").value(nullValue()));
+        call(
+                        post("/api/delivery/shipper/assignments/{id}/pickups/{shop}", id, SHOP),
+                        SHIPPER,
+                        "SHIPPER",
+                        null)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("OFFER_NOT_ACCEPTED"));
+        accept(id, "shipper-2").andExpect(status().isForbidden());
+        accept(id, SHIPPER)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accepted").value(true))
+                .andExpect(jsonPath("$.offerExpiresAt").value(nullValue()));
+        accept(id, SHIPPER).andExpect(status().isOk());
+        call(
+                        post("/api/delivery/shipper/assignments/{id}/decline", id),
+                        SHIPPER,
+                        "SHIPPER",
+                        null)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("OFFER_NOT_PENDING"));
+        call(get("/api/delivery/orders/{id}", ORDER), BUYER, "BUYER", null)
+                .andExpect(jsonPath("$.assignment.shipper.phone").value("0901234567"));
+        state(id, "PICKED_UP");
+        assertThat(repo.find(id, false).getStatus()).isEqualTo(DeliveryStatus.PICKED_UP);
+    }
+
+    @Test
+    void declinedOfferGoesToTheNextShipperAndIsNeverOfferedBackAutomatically() throws Exception {
+        insertBackup(true);
+        String id = handoff();
+        String first = repo.find(id, false).getShipperId();
+        String second = SHIPPER.equals(first) ? "shipper-2" : SHIPPER;
+        call(post("/api/delivery/shipper/assignments/{id}/decline", id), first, "SHIPPER", null)
+                .andExpect(status().isOk());
+        var trip = repo.find(id, false);
+        assertThat(trip.getShipperId()).isEqualTo(second);
+        assertThat(trip.getAcceptedAt()).isNull();
+        // Bam lai tu choi sau khi don da chuyen di: khong loi.
+        call(post("/api/delivery/shipper/assignments/{id}/decline", id), first, "SHIPPER", null)
+                .andExpect(status().isOk());
+        call(post("/api/delivery/shipper/assignments/{id}/decline", id), second, "SHIPPER", null)
+                .andExpect(status().isOk());
+        trip = repo.find(id, false);
+        assertThat(trip.getStatus()).isEqualTo(DeliveryStatus.WAITING_ASSIGNMENT);
+        assertThat(trip.getShipperId()).isNull();
+        assertThat(
+                        jdbc.queryForObject(
+                                "select count(*) from delivery_offer_declines where"
+                                        + " assignment_id=? and reason='DECLINED'",
+                                Integer.class,
+                                id))
+                .isEqualTo(2);
+    }
+
+    @Test
+    void unansweredOfferExpiresAndMovesToTheNextShipper() throws Exception {
+        insertBackup(true);
+        String id = handoff();
+        String first = repo.find(id, false).getShipperId();
+        assertThat(deliveryService.expireOffers()).isZero();
+        jdbc.update(
+                "update delivery_assignments set offered_at=? where id=?",
+                java.sql.Timestamp.from(
+                        Instant.now()
+                                .minus(properties.getOfferTimeout())
+                                .minusSeconds(1)),
+                id);
+        accept(id, first)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("OFFER_EXPIRED"));
+        assertThat(deliveryService.expireOffers()).isEqualTo(1);
+        var trip = repo.find(id, false);
+        assertThat(trip.getShipperId()).isNotNull().isNotEqualTo(first);
+        assertThat(
+                        jdbc.queryForObject(
+                                "select reason from delivery_offer_declines where assignment_id=?"
+                                        + " and shipper_id=?",
+                                String.class,
+                                id,
+                                first))
+                .isEqualTo("EXPIRED");
+    }
+
+    @Test
+    void finishedTripsCanBeFilteredByEndStatus() throws Exception {
+        String id = handoff();
+        inTransit(id);
+        call(
+                        put("/api/delivery/shipper/assignments/{id}/status", id),
+                        SHIPPER,
+                        "SHIPPER",
+                        "{\"status\":\"DELIVERED\",\"codCollected\":125000}")
+                .andExpect(status().isOk());
+        String base = "/api/delivery/shipper/assignments?scope=finished&status=";
+        call(get(base + "DELIVERED"), SHIPPER, "SHIPPER", null)
+                .andExpect(jsonPath("$.length()").value(1));
+        call(get(base + "RETURNED"), SHIPPER, "SHIPPER", null)
+                .andExpect(jsonPath("$.length()").value(0));
+        call(get(base + "RETURN_DROPPED_OFF"), SHIPPER, "SHIPPER", null)
+                .andExpect(jsonPath("$.length()").value(0));
+        call(get(base + "ASSIGNED"), SHIPPER, "SHIPPER", null)
+                .andExpect(status().isBadRequest());
     }
 
     @Test
