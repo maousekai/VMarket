@@ -65,6 +65,14 @@
           }
         }
       ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "VMarket cần truy cập ảnh để bạn gửi ảnh đánh giá, minh chứng trả hàng, ảnh đại diện và tìm sản phẩm bằng ảnh.",
+          "cameraPermission": "VMarket cần camera để bạn chụp ảnh tìm sản phẩm hoặc làm minh chứng.",
+          "microphonePermission": false
+        }
+      ],
       "./plugins/with-day-night-android-theme",
       [
         "expo-location",

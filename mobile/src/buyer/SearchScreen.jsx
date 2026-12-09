@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { FlatList, Text, TextInput, View } from 'react-native'
+import { Alert, FlatList, Text, TextInput, View } from 'react-native'
+import { router } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
   ArrowLeft,
   ArrowUpDown,
+  Camera,
+  ImageOff,
   Search,
   SearchX,
   SlidersHorizontal,
@@ -11,7 +14,7 @@ import {
   X,
 } from 'lucide-react-native'
 import { getApiError } from '../api/client'
-import { browseProducts, PRODUCT_SORT } from '../api/shopApi'
+import { browseProducts, PRODUCT_SORT, searchByImage, suggestProducts } from '../api/shopApi'
 import {
   BottomSheet,
   Button,
@@ -23,10 +26,15 @@ import {
   goBack,
   IconButton,
   Label,
+  ListGroup,
+  ListRow,
   Loading,
   Notice,
   Screen,
+  Thumb,
 } from '../components/ui'
+import { pickImages } from '../media/pickImages'
+import { useRequireSignIn } from './guest'
 import { makeStyles, radius, spacing, type, useTheme } from '../theme'
 import { formatPrice, useShopLookup } from './catalog'
 import { ProductGridSkeleton, ProductTile, useTileWidth } from './ProductTile'
@@ -49,7 +57,7 @@ function priceChip({ min, max }) {
 }
 
 /** App bar bien the tim kiem: Back + o nhap (focus san khi chua co tu khoa). */
-function SearchBar({ value, onChange, onSubmit, autoFocus }) {
+function SearchBar({ value, onChange, onSubmit, autoFocus, onCamera }) {
   const styles = useStyles()
   const { colors } = useTheme()
   const insets = useSafeAreaInsets()
@@ -71,7 +79,9 @@ function SearchBar({ value, onChange, onSubmit, autoFocus }) {
         />
         {value ? (
           <IconButton icon={X} size={18} label="Xoá từ khoá" onPress={() => onChange('')} />
-        ) : null}
+        ) : (
+          <IconButton icon={Camera} size={20} label="Tìm bằng hình ảnh" onPress={onCamera} />
+        )}
       </View>
     </View>
   )
@@ -108,7 +118,49 @@ export default function SearchScreen({
     error: '',
   })
   const request = useRef(null)
-  const shops = useShopLookup(state.items.map((product) => product.shopId))
+  const requireSignIn = useRequireSignIn()
+  const [suggestions, setSuggestions] = useState([])
+  const [image, setImage] = useState(null)
+  const shown = image ? image.items : state.items
+  const shops = useShopLookup(shown.map((product) => product.shopId))
+  const typing = keyword.trim() !== query.keyword && keyword.trim().length >= 2
+
+  // Goi y ten san pham khi dang go (cho 250 ms giua cac phim).
+  useEffect(() => {
+    if (!typing) return undefined
+    const controller = new AbortController()
+    const timer = setTimeout(() => {
+      suggestProducts(keyword, controller.signal)
+        .then(setSuggestions)
+        .catch(() => {})
+    }, 250)
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [keyword, typing])
+
+  async function runImageSearch(camera) {
+    const [asset] = await pickImages({ camera })
+    if (!asset) return
+    setImage({ uri: asset.uri, items: [], loading: true, error: '' })
+    try {
+      const items = await searchByImage(asset)
+      setImage({ uri: asset.uri, items, loading: false, error: '' })
+    } catch (failure) {
+      setImage({ uri: asset.uri, items: [], loading: false, error: getApiError(failure).message })
+    }
+  }
+
+  function chooseImageSource() {
+    // Tim bang anh la POST, gateway chi mo GET cho khach.
+    if (!requireSignIn()) return
+    Alert.alert('Tìm bằng hình ảnh', 'Ảnh JPEG, PNG hoặc WebP, tối đa 10 MB.', [
+      { text: 'Huỷ', style: 'cancel' },
+      { text: 'Chọn từ thư viện', onPress: () => runImageSearch(false) },
+      { text: 'Chụp ảnh', onPress: () => runImageSearch(true) },
+    ])
+  }
 
   const load = useCallback(
     async (page = 0) => {
@@ -222,6 +274,38 @@ export default function SearchScreen({
       />
     )
 
+  const imageHeader = image ? (
+    <View style={styles.imageHead}>
+      <Thumb uri={image.uri} size={56} label="Ảnh dùng để tìm" />
+      <View style={styles.flex}>
+        <Text style={styles.imageTitle}>Kết quả tìm bằng ảnh</Text>
+        <Text style={styles.count}>
+          {image.loading ? 'Đang so khớp ảnh…' : `${image.items.length} sản phẩm giống nhất`}
+        </Text>
+      </View>
+      <Button title="Bỏ" variant="text" size="sm" onPress={() => setImage(null)} />
+    </View>
+  ) : null
+
+  const imageEmpty = image?.loading ? (
+    <ProductGridSkeleton count={6} />
+  ) : (
+    <EmptyState
+      icon={ImageOff}
+      tone={image?.error ? 'danger' : 'info'}
+      title={image?.error ? 'Chưa tìm được bằng ảnh' : 'Không thấy sản phẩm giống ảnh'}
+      message={image?.error || 'Thử ảnh rõ hơn, chụp gần sản phẩm hoặc tìm bằng từ khoá.'}
+      action={<Button title="Chọn ảnh khác" variant="secondary" onPress={chooseImageSource} />}
+    />
+  )
+
+  const submit = (value = keyword) => {
+    setImage(null)
+    setSuggestions([])
+    setKeyword(value)
+    setQuery((previous) => ({ ...previous, keyword: value.trim() }))
+  }
+
   return (
     <Screen
       header={
@@ -229,24 +313,41 @@ export default function SearchScreen({
           value={keyword}
           onChange={setKeyword}
           autoFocus={!initialKeyword && !categoryId && !bestSelling}
-          onSubmit={() => setQuery((previous) => ({ ...previous, keyword: keyword.trim() }))}
+          onSubmit={() => submit()}
+          onCamera={chooseImageSource}
         />
       }
       scroll={false}
     >
+      {typing && suggestions.length ? (
+        <View style={styles.suggestions}>
+          <ListGroup>
+            <ListRow icon={Search} title={`Tìm "${keyword.trim()}"`} onPress={() => submit()} />
+            {suggestions.map((item) => (
+              <ListRow
+                key={item.id}
+                title={item.name}
+                chevron={false}
+                onPress={() => router.push({ pathname: '/product/[id]', params: { id: item.id } })}
+              />
+            ))}
+          </ListGroup>
+        </View>
+      ) : null}
       <FlatList
-        data={state.items}
+        style={typing && suggestions.length ? styles.hidden : null}
+        data={shown}
         keyExtractor={(item) => item.id}
         numColumns={2}
         columnWrapperStyle={styles.column}
         contentContainerStyle={styles.list}
         keyboardShouldPersistTaps="handled"
-        ListHeaderComponent={header}
-        ListEmptyComponent={empty}
-        ListFooterComponent={state.loading && state.items.length ? <Loading /> : null}
+        ListHeaderComponent={image ? imageHeader : header}
+        ListEmptyComponent={image ? imageEmpty : empty}
+        ListFooterComponent={!image && state.loading && state.items.length ? <Loading /> : null}
         onEndReachedThreshold={0.5}
         onEndReached={() => {
-          if (state.more && !state.loading) load(state.page + 1)
+          if (!image && state.more && !state.loading) load(state.page + 1)
         }}
         renderItem={({ item }) => (
           <ProductTile
@@ -350,4 +451,13 @@ const useStyles = makeStyles((colors) => ({
   sheetButtons: { flexDirection: 'row', gap: spacing(3) },
   row: { flexDirection: 'row', gap: spacing(2) },
   flex: { flex: 1 },
+  hidden: { display: 'none' },
+  suggestions: { padding: spacing(4) },
+  imageHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing(3),
+    paddingBottom: spacing(3),
+  },
+  imageTitle: { ...type.label, color: colors.text },
 }))

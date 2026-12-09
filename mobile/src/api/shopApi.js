@@ -28,6 +28,7 @@ export const PRODUCT_SORT = Object.freeze({
 export async function browseProducts({
   keyword,
   categoryId,
+  shopId,
   minPrice,
   maxPrice,
   sort = PRODUCT_SORT.relevant,
@@ -38,6 +39,7 @@ export async function browseProducts({
   const params = { sort, page, size }
   if (keyword?.trim()) params.q = keyword.trim()
   if (categoryId) params.categoryId = categoryId
+  if (shopId) params.shopId = shopId
   if (Number.isFinite(minPrice)) params.minPrice = minPrice
   if (Number.isFinite(maxPrice)) params.maxPrice = maxPrice
   return (await client.get('/api/products', { params, signal })).data
@@ -99,6 +101,25 @@ export const getOrder = async (orderId, signal) =>
 
 export const cancelOrder = async (orderId) =>
   (await client.put(`/api/orders/${enc(orderId)}/cancel`)).data
+
+/** Nguoi mua xac nhan da nhan hang (DELIVERED -> COMPLETED). */
+export const completeOrder = async (orderId) =>
+  (await client.post(`/api/orders/${enc(orderId)}/complete`)).data
+
+// ---------------------------------------------------------------- tra hang
+
+/** Tra ca don hoac mot phan; trong 7 ngay ke tu khi giao (409 RETURN_WINDOW_EXPIRED). */
+export const createReturn = async (orderId, { reason, evidenceUrls, items }) =>
+  (await client.post(`/api/orders/${enc(orderId)}/returns`, { reason, evidenceUrls, items })).data
+
+export const listOrderReturns = async (orderId) =>
+  (await client.get(`/api/orders/${enc(orderId)}/returns`)).data
+
+/** Khieu nai khi gian hang tu choi (REJECTED -> DISPUTED, Admin phan xu). */
+export const disputeReturn = async (returnId, reason) =>
+  (await client.post(`/api/orders/returns/${enc(returnId)}/dispute`, { reason })).data
+
+export const uploadReturnEvidence = (asset) => uploadImage('/api/orders/returns/evidence', asset)
 
 // ---------------------------------------------------------------- thanh toan (VNPay / COD)
 
@@ -162,3 +183,103 @@ export const getNotificationPreferences = async () =>
 /** Chi gui nhom can doi; backend giu nguyen cac nhom khong co trong body. */
 export const updateNotificationPreferences = async (categories) =>
   (await client.put('/api/notifications/preferences', { categories })).data
+
+// ---------------------------------------------------------------- tai anh len
+
+const UPLOAD_TIMEOUT_MS = 45_000
+
+const MULTIPART = { 'Content-Type': 'multipart/form-data' }
+
+/** Asset cua expo-image-picker -> multipart `file`. */
+function fileBody(asset) {
+  const body = new FormData()
+  body.append('file', {
+    uri: asset.uri,
+    name: asset.fileName || 'photo.jpg',
+    type: asset.mimeType || 'image/jpeg',
+  })
+  return body
+}
+
+/** Tai mot anh len; server tra {url} de gui kem form sau. */
+export async function uploadImage(url, asset) {
+  return (
+    await client.post(url, fileBody(asset), {
+      headers: MULTIPART,
+      timeout: UPLOAD_TIMEOUT_MS,
+    })
+  ).data
+}
+
+export const uploadAvatar = (asset) => uploadImage('/api/users/me/avatar', asset)
+
+// ---------------------------------------------------------------- danh gia (cong khai + nguoi mua)
+
+const reviewPage = ({ rating, page = 0, size = 10 } = {}) => ({
+  params: rating ? { rating, page, size } : { page, size },
+})
+
+/** {items, page, size, totalElements, totalPages} */
+export const getProductReviews = async (productId, query) =>
+  (await client.get(`/api/reviews/products/${enc(productId)}`, reviewPage(query))).data
+
+/** {average, count, distribution: {"1": n, ..., "5": n}} */
+export const getProductRatingSummary = async (productId) =>
+  (await client.get(`/api/reviews/products/${enc(productId)}/summary`)).data
+
+export const getShopReviews = async (shopId, query) =>
+  (await client.get(`/api/reviews/shops/${enc(shopId)}`, reviewPage(query))).data
+
+export const getShopRatingSummary = async (shopId) =>
+  (await client.get(`/api/reviews/shops/${enc(shopId)}/summary`)).data
+
+/** Danh gia cua toi trong mot don: biet san pham nao da danh gia. */
+export const listMyReviews = async (orderId) =>
+  (await client.get('/api/reviews/me', { params: { orderId, page: 0, size: 50 } })).data
+
+/** 409 REVIEW_ALREADY_EXISTS khi san pham trong don da duoc danh gia. */
+export const createReview = async ({ orderId, productId, rating, comment, imageUrls }) =>
+  (
+    await client.post('/api/reviews', {
+      orderId,
+      productId,
+      rating,
+      comment: comment?.trim() || null,
+      imageUrls,
+    })
+  ).data
+
+export const uploadReviewImage = (asset) => uploadImage('/api/reviews/media', asset)
+
+// ---------------------------------------------------------------- goi y va tim kiem AI
+
+const items = (data) => (Array.isArray(data?.items) ? data.items : [])
+
+/** "Danh cho ban": ca nhan hoa theo token, chua co lich su thi la san pham pho bien. */
+export const getForYou = async ({ limit = 8 } = {}) =>
+  items((await client.get('/api/ai/recommendations/for-you', { params: { limit } })).data)
+
+/** Ghi nhan luot xem (bo qua loi: khong anh huong trang san pham). */
+export const trackProductView = (productId) =>
+  client.post('/api/ai/recommendations/events', { productId, action: 'view' }).catch(() => null)
+
+/** Ten san pham goi y khi go (>= 2 ky tu): [{id, name}]. */
+export async function suggestProducts(keyword, signal) {
+  const value = keyword.trim().slice(0, 200)
+  if (value.length < 2) return []
+  const { data } = await client.get('/api/ai/search/suggestions', {
+    params: { keyword: value, limit: 8 },
+    signal,
+  })
+  return Array.isArray(data?.results) ? data.results : []
+}
+
+/** San pham giong anh (<= 10 MB), da sap theo `similarity`. */
+export async function searchByImage(asset) {
+  const { data } = await client.post('/api/ai/search/image', fileBody(asset), {
+    params: { limit: 20 },
+    headers: MULTIPART,
+    timeout: UPLOAD_TIMEOUT_MS,
+  })
+  return Array.isArray(data?.results) ? data.results : []
+}

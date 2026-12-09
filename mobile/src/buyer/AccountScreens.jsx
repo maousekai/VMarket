@@ -3,6 +3,8 @@ import { Alert, Pressable, Text, View } from 'react-native'
 import { router, useFocusEffect } from 'expo-router'
 import {
   Bell,
+  Bot,
+  Camera,
   ChevronDown,
   CircleCheck,
   Clock,
@@ -27,6 +29,7 @@ import {
   setDefaultAddress,
   updateAddress,
   updateMyProfile,
+  uploadAvatar,
 } from '../api/shopApi'
 import { useAuth } from '../auth/AuthProvider'
 import PasswordChecklist, { isPasswordValid } from '../auth/PasswordChecklist'
@@ -48,6 +51,7 @@ import {
 } from '../components/ui'
 import { DA_NANG_PROVINCE, DA_NANG_WARDS } from '../data/daNangAddress'
 import { makeStyles, radius, spacing, type, useTheme } from '../theme'
+import { pickImages } from '../media/pickImages'
 import { formatAddress } from './CartScreen'
 import { setCheckout, useCheckout } from './checkoutStore'
 
@@ -91,7 +95,7 @@ export function AccountScreen() {
   return (
     <Screen title="Tài khoản" large>
       <View style={styles.profile}>
-        <Avatar name={name} size={56} />
+        <Avatar name={name} size={56} uri={profile?.avatarUrl} />
         <View style={styles.flex}>
           <Text style={styles.name} numberOfLines={1}>
             {name}
@@ -144,6 +148,12 @@ export function AccountScreen() {
             title="Đơn hàng của tôi"
             onPress={() => router.navigate('/orders')}
           />
+          <ListRow
+            icon={Bot}
+            title="Trợ lý VMarket"
+            subtitle="Hỏi về đơn hàng, sản phẩm, đổi trả"
+            onPress={() => router.push('/assistant')}
+          />
           <ListRow icon={Bell} title="Thông báo" onPress={() => router.push('/notifications')} />
           <ListRow
             icon={Settings2}
@@ -172,11 +182,29 @@ export function AccountScreen() {
 
 /** Sua ho so (frame 3.50; 3.55 da luu; 3.56 chua luu duoc). PUT giu nguyen cac truong khong sua. */
 export function ProfileScreen() {
+  const styles = useStyles()
   const [profile, setProfile] = useState(null)
-  const [values, setValues] = useState({ fullName: '', phone: '' })
+  const [values, setValues] = useState({ fullName: '', phone: '', avatarUrl: null })
   const [result, setResult] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [uploading, setUploading] = useState(false)
   const attempt = useRef(null)
+
+  // Tai anh len chi tra URL; bam Luu moi ghi vao ho so.
+  async function changeAvatar() {
+    const [asset] = await pickImages()
+    if (!asset) return
+    setUploading(true)
+    setResult(null)
+    try {
+      const { url } = await uploadAvatar(asset)
+      setValues((previous) => ({ ...previous, avatarUrl: url }))
+    } catch (failure) {
+      setResult({ error: getApiError(failure) })
+    } finally {
+      setUploading(false)
+    }
+  }
 
   useFocusEffect(
     useCallback(() => {
@@ -185,7 +213,11 @@ export function ProfileScreen() {
         .then((loaded) => {
           if (!current) return
           setProfile(loaded)
-          setValues({ fullName: loaded?.fullName || '', phone: loaded?.phone || '' })
+          setValues({
+            fullName: loaded?.fullName || '',
+            phone: loaded?.phone || '',
+            avatarUrl: loaded?.avatarUrl ?? null,
+          })
         })
         .catch((failure) => current && setResult({ error: getApiError(failure) }))
       return () => {
@@ -201,7 +233,7 @@ export function ProfileScreen() {
     const body = {
       fullName: values.fullName.trim() || null,
       phone: values.phone.trim() || null,
-      avatarUrl: profile?.avatarUrl ?? null,
+      avatarUrl: values.avatarUrl,
       dateOfBirth: profile?.dateOfBirth ?? null,
       gender: profile?.gender ?? null,
     }
@@ -231,13 +263,24 @@ export function ProfileScreen() {
             size="lg"
             style={{ flex: 1 }}
             loading={busy}
-            disabled={Boolean(phoneError)}
+            disabled={Boolean(phoneError) || uploading}
             onPress={save}
           />
         </ActionBar>
       }
     >
       {!profile && !result ? <Loading /> : null}
+      <View style={styles.avatarRow}>
+        <Avatar name={values.fullName || 'Tài khoản'} size={72} uri={values.avatarUrl} />
+        <Button
+          title={uploading ? 'Đang tải ảnh…' : 'Đổi ảnh đại diện'}
+          variant="secondary"
+          size="sm"
+          icon={Camera}
+          loading={uploading}
+          onPress={changeAvatar}
+        />
+      </View>
       <Field
         label="Họ và tên"
         value={values.fullName}
@@ -629,6 +672,7 @@ function WardSelect({ value, error, onPress }) {
 
 const useStyles = makeStyles((colors) => ({
   flex: { flex: 1, gap: 2 },
+  avatarRow: { flexDirection: 'row', alignItems: 'center', gap: spacing(4) },
   profile: {
     flexDirection: 'row',
     alignItems: 'center',

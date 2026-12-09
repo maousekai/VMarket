@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { AppState, Linking } from 'react-native'
 import { Text, View } from 'react-native'
 import * as Location from 'expo-location'
-import { Smartphone, LogOut, MapPin, Settings } from 'lucide-react-native'
+import { router } from 'expo-router'
+import { KeyRound, Smartphone, LogOut, MapPin, Settings } from 'lucide-react-native'
 import { useAuth } from '../auth/AuthProvider'
 import {
   Avatar,
@@ -134,6 +135,7 @@ export default function LocationScreen() {
       </Section>
 
       <ListGroup>
+        <ListRow icon={KeyRound} title="Đổi mật khẩu" onPress={() => router.push('/password')} />
         <ListRow
           icon={Settings}
           title="Mở cài đặt ứng dụng"

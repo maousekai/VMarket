@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ScrollView, Text, useWindowDimensions, View } from 'react-native'
+import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { router } from 'expo-router'
-import { PackageX, ShoppingCart } from 'lucide-react-native'
+import { ChevronRight, PackageX, ShoppingCart } from 'lucide-react-native'
 import { getApiError } from '../api/client'
-import { addCartItem, getProduct } from '../api/shopApi'
+import { useAuth } from '../auth/AuthProvider'
+import {
+  addCartItem,
+  getProduct,
+  getProductRatingSummary,
+  getProductReviews,
+  trackProductView,
+} from '../api/shopApi'
 import {
   ActionBar,
   Avatar,
@@ -22,17 +29,55 @@ import {
   Snackbar,
   Thumb,
 } from '../components/ui'
-import { makeStyles, radius, spacing, type } from '../theme'
+import { makeStyles, radius, spacing, type, useTheme } from '../theme'
 import useBuyerBadges from './badges'
 import { formatPrice, priceRange, useShopLookup, variantLabel } from './catalog'
+import { useRequireSignIn } from './guest'
 import HeaderActions from './HeaderActions'
 import { ProductTile } from './ProductTile'
+import { RatingSummary, ReviewItem } from './reviews'
 
 const MAX_QUANTITY = 999
 const images = (product) =>
   (product?.imageUrls || []).filter((url) => /^https?:\/\//i.test(url || ''))
 
 /** Carousel anh 4:3 tran le, cham trang ben duoi. */
+/** Khoi danh gia: diem + phan bo + 2 nhan xet moi nhat, "Xem tat ca" mo danh sach day du. */
+function ReviewsBlock({ productId }) {
+  const styles = useStyles()
+  const [data, setData] = useState(null)
+  useEffect(() => {
+    let current = true
+    Promise.all([getProductRatingSummary(productId), getProductReviews(productId, { size: 2 })])
+      .then(([summary, page]) => current && setData({ summary, items: page.items || [] }))
+      .catch(() => current && setData(null))
+    return () => {
+      current = false
+    }
+  }, [productId])
+  if (!data) return null
+  const openAll = () =>
+    router.push({ pathname: '/reviews/[id]', params: { id: productId, kind: 'product' } })
+  return (
+    <Section
+      title="Đánh giá"
+      action={data.summary?.count ? `Xem ${data.summary.count}` : undefined}
+      onAction={openAll}
+    >
+      {data.summary?.count ? (
+        <>
+          <RatingSummary summary={data.summary} />
+          {data.items.map((review) => (
+            <ReviewItem key={review.id} review={review} />
+          ))}
+        </>
+      ) : (
+        <Text style={styles.meta}>Chưa có đánh giá cho sản phẩm này.</Text>
+      )}
+    </Section>
+  )
+}
+
 function Gallery({ product }) {
   const styles = useStyles()
   const { width } = useWindowDimensions()
@@ -74,7 +119,10 @@ function Gallery({ product }) {
  */
 export default function ProductScreen({ productId }) {
   const styles = useStyles()
+  const { colors } = useTheme()
   const badges = useBuyerBadges()
+  const requireSignIn = useRequireSignIn()
+  const { status } = useAuth()
   const [state, setState] = useState({ loading: true, product: null, similar: [], error: '' })
   const [variantId, setVariantId] = useState(null)
   const [quantity, setQuantity] = useState(1)
@@ -112,6 +160,10 @@ export default function ProductScreen({ productId }) {
     load()
   }, [load])
 
+  useEffect(() => {
+    if (status === 'signedIn') trackProductView(productId)
+  }, [productId, status])
+
   const variants = product?.variants || []
   const variant = variants.find((item) => item.id === variantId) || null
   const stock = variant ? variant.availableStock : (product?.availableStock ?? 0)
@@ -120,6 +172,7 @@ export default function ProductScreen({ productId }) {
   const blocked = soldOut || (variants.length > 0 && !variant)
 
   async function add(buyNow) {
+    if (!requireSignIn()) return
     setAdding(buyNow ? 'buy' : 'add')
     setResult(null)
     try {
@@ -260,21 +313,31 @@ export default function ProductScreen({ productId }) {
             )}
             {result?.tone === 'danger' ? <Notice tone="danger">{result.message}</Notice> : null}
 
-            <View style={styles.shop}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Xem gian hàng ${shopName || ''}`}
+              onPress={() =>
+                router.push({ pathname: '/shop/[id]', params: { id: product.shopId } })
+              }
+              style={({ pressed }) => [styles.shop, pressed && styles.pressed]}
+            >
               <Avatar name={shopName || 'Gian hàng'} tone="accent" size={44} />
               <View style={styles.flex}>
                 <Text style={styles.label} numberOfLines={1}>
                   {shopName || 'Gian hàng'}
                 </Text>
-                <Text style={styles.meta}>Gian hàng tại Đà Nẵng</Text>
+                <Text style={styles.meta}>Xem gian hàng</Text>
               </View>
-            </View>
+              <ChevronRight size={20} color={colors.subtle} strokeWidth={2} />
+            </Pressable>
 
             {product.description ? (
               <Section title="Mô tả sản phẩm">
                 <Body>{product.description}</Body>
               </Section>
             ) : null}
+
+            <ReviewsBlock productId={product.id} />
           </View>
 
           {state.similar.length ? (
@@ -333,4 +396,5 @@ const useStyles = makeStyles((colors) => ({
   bleed: { marginHorizontal: -spacing(4) },
   similar: { paddingHorizontal: spacing(4), gap: spacing(3) },
   flex: { flex: 1 },
+  pressed: { opacity: 0.7 },
 }))

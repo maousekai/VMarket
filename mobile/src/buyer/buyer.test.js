@@ -23,6 +23,7 @@ import CartScreen from './CartScreen'
 import { resetCatalogLookup } from './catalog'
 import CheckoutScreen from './CheckoutScreen'
 import { resetCheckoutForTests, setCheckout } from './checkoutStore'
+import { AuthContext } from '../auth/AuthProvider'
 import OrderDetailScreen from './OrderDetailScreen'
 import PaymentScreen, { vnpayReturnSearch } from './PaymentScreen'
 import ProductScreen from './ProductScreen'
@@ -38,13 +39,24 @@ jest.mock('../api/shopApi', () => ({
   getOrder: jest.fn(),
   getPaymentByOrder: jest.fn(),
   getProduct: jest.fn(),
+  getProductRatingSummary: jest.fn(() => Promise.resolve({ average: 0, count: 0 })),
+  getProductReviews: jest.fn(() => Promise.resolve({ items: [] })),
   getShop: jest.fn(),
+  listMyReviews: jest.fn(() => Promise.resolve({ items: [] })),
+  listOrderReturns: jest.fn(() => Promise.resolve([])),
+  trackProductView: jest.fn(),
   listMyAddresses: jest.fn(),
   removeCartItem: jest.fn(),
   updateCartItem: jest.fn(),
   validateCart: jest.fn(),
 }))
 jest.mock('react-native-webview', () => ({ WebView: () => null }))
+
+const SignedIn = ({ children }) => (
+  <AuthContext.Provider value={{ status: 'signedIn', session: { userId: 'u1' } }}>
+    {children}
+  </AuthContext.Provider>
+)
 
 const product = {
   id: 'p1',
@@ -131,7 +143,7 @@ beforeEach(() => {
 describe('product detail', () => {
   it('adds the chosen variant and quantity to the cart', async () => {
     addCartItem.mockResolvedValue({})
-    await render(<ProductScreen productId="p1" />)
+    await render(<ProductScreen productId="p1" />, { wrapper: SignedIn })
     expect(await screen.findByText('Áo Polo Nam Cotton Pique')).toBeTruthy()
     expect(await screen.findByText('Danang Local Brand')).toBeTruthy()
     expect(screen.getByText('Còn 60 sản phẩm')).toBeTruthy()
@@ -150,7 +162,7 @@ describe('product detail', () => {
   })
 
   it('shows "out of stock" and blocks adding a sold-out variant', async () => {
-    await render(<ProductScreen productId="p1" />)
+    await render(<ProductScreen productId="p1" />, { wrapper: SignedIn })
     await fireEvent.press(await screen.findByText(/Trắng · M/))
     expect(screen.getByText('Sản phẩm hết hàng')).toBeTruthy()
     await fireEvent.press(screen.getByText('Thêm vào giỏ'))

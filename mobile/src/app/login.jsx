@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { router } from 'expo-router'
 import { getApiError } from '../api/client'
 import { useAuth } from '../auth/AuthProvider'
@@ -11,7 +11,16 @@ import { Button, Field, Notice } from '../components/ui'
  * hien nut.
  */
 export default function LoginScreen() {
-  const { login } = useAuth()
+  const { login, guest, browseAsGuest } = useAuth()
+  const [browsing, setBrowsing] = useState(false)
+
+  // Doi AuthProvider bat che do khach (mo nhom nguoi mua) roi moi ve Trang chu.
+  useEffect(() => {
+    if (browsing && guest) {
+      if (router.canGoBack()) router.back()
+      else router.replace('/')
+    }
+  }, [browsing, guest])
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -74,6 +83,14 @@ export default function LoginScreen() {
         variant="secondary"
         size="lg"
         onPress={() => router.push('/register')}
+      />
+      <Button
+        title="Xem hàng trước"
+        variant="text"
+        onPress={() => {
+          browseAsGuest()
+          setBrowsing(true)
+        }}
       />
     </AuthLayout>
   )

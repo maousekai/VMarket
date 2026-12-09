@@ -276,8 +276,16 @@ export function ProgressSteps({ labels, current }) {
 }
 
 /** Avatar chu cai dau (shop, shipper, nguoi dung). */
-export function Avatar({ name, size = 40, tone = 'primary' }) {
+export function Avatar({ name, size = 40, tone = 'primary', uri }) {
   const styles = useStyles()
+  if (/^https?:\/\//i.test(uri || ''))
+    return (
+      <Image
+        source={{ uri }}
+        style={{ width: size, height: size, borderRadius: size / 2 }}
+        accessibilityIgnoresInvertColors
+      />
+    )
   const letters =
     String(name || '?')
       .trim()

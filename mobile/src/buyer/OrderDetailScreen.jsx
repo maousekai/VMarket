@@ -1,16 +1,26 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Alert, Text, View } from 'react-native'
-import { router } from 'expo-router'
-import { MapPin, PackageX } from 'lucide-react-native'
+import { router, useFocusEffect } from 'expo-router'
+import { MapPin, PackageX, Star, Undo2 } from 'lucide-react-native'
 import { getApiError } from '../api/client'
-import { cancelOrder, getOrder, getPaymentByOrder } from '../api/shopApi'
+import {
+  cancelOrder,
+  completeOrder,
+  disputeReturn,
+  getOrder,
+  getPaymentByOrder,
+  listMyReviews,
+  listOrderReturns,
+} from '../api/shopApi'
 import {
   ActionBar,
   Body,
+  BottomSheet,
   Button,
   Card,
   Divider,
   EmptyState,
+  Field,
   KeyValue,
   Loading,
   Notice,
@@ -24,8 +34,10 @@ import { displayDate } from '../deliveryStatus'
 import { makeStyles, spacing, type, useTheme } from '../theme'
 import {
   canCancelOrder,
+  canRequestReturn,
   formatPrice,
   hasDelivery,
+  isDelivered,
   lineName,
   ORDER_STATUS_LABELS,
   ORDER_STATUS_TONES,
@@ -34,6 +46,8 @@ import {
   PAYMENT_METHOD_LABELS,
   PAYMENT_STATUS_LABELS,
   productImage,
+  RETURN_STATUS_LABELS,
+  RETURN_STATUS_TONES,
   shortOrderId,
   useProductLookup,
   useShopLookup,
@@ -51,8 +65,17 @@ const CANCEL_MESSAGES = {
 export default function OrderDetailScreen({ orderId }) {
   const styles = useStyles()
   const { colors } = useTheme()
-  const [state, setState] = useState({ loading: true, order: null, payment: null, error: '' })
+  const [state, setState] = useState({
+    loading: true,
+    order: null,
+    payment: null,
+    reviewed: new Set(),
+    returns: [],
+    error: '',
+  })
   const [cancelling, setCancelling] = useState(false)
+  const [completing, setCompleting] = useState(false)
+  const [dispute, setDispute] = useState(null)
   const [notice, setNotice] = useState(null)
   const order = state.order
   const products = useProductLookup((order?.items || []).map((item) => item.productId))
@@ -61,19 +84,31 @@ export default function OrderDetailScreen({ orderId }) {
   const load = useCallback(async () => {
     setState((previous) => ({ ...previous, loading: true, error: '' }))
     try {
-      const [loaded, payment] = await Promise.all([
+      const [loaded, payment, reviews, returns] = await Promise.all([
         getOrder(orderId),
         getPaymentByOrder(orderId).catch(() => null),
+        listMyReviews(orderId).catch(() => null),
+        listOrderReturns(orderId).catch(() => []),
       ])
-      setState({ loading: false, order: loaded, payment, error: '' })
+      setState({
+        loading: false,
+        order: loaded,
+        payment,
+        reviewed: new Set((reviews?.items || []).map((review) => review.productId)),
+        returns: Array.isArray(returns) ? returns : [],
+        error: '',
+      })
     } catch (failure) {
       setState((previous) => ({ ...previous, loading: false, error: getApiError(failure).message }))
     }
   }, [orderId])
 
-  useEffect(() => {
-    load()
-  }, [load])
+  // Tai lai khi quay ve tu man danh gia / tra hang.
+  useFocusEffect(
+    useCallback(() => {
+      load()
+    }, [load]),
+  )
 
   async function cancel() {
     setCancelling(true)
@@ -95,6 +130,47 @@ export default function OrderDetailScreen({ orderId }) {
     }
   }
 
+  async function complete() {
+    setCompleting(true)
+    setNotice(null)
+    try {
+      const updated = await completeOrder(orderId)
+      setState((previous) => ({ ...previous, order: updated?.id ? updated : previous.order }))
+      setNotice({ tone: 'success', message: 'Cảm ơn bạn! Đơn đã hoàn thành.' })
+    } catch (failure) {
+      setNotice({ tone: 'danger', message: getApiError(failure).message })
+    } finally {
+      setCompleting(false)
+    }
+  }
+
+  function askComplete() {
+    Alert.alert(
+      'Xác nhận đã nhận hàng?',
+      'Đơn sẽ chuyển sang Hoàn thành. Bạn vẫn yêu cầu trả hàng được trong 7 ngày kể từ khi giao.',
+      [
+        { text: 'Chưa', style: 'cancel' },
+        { text: 'Đã nhận hàng', onPress: complete },
+      ],
+    )
+  }
+
+  async function sendDispute() {
+    setDispute((current) => ({ ...current, sending: true, error: '' }))
+    try {
+      await disputeReturn(dispute.id, dispute.reason.trim())
+      setDispute(null)
+      setNotice({ tone: 'success', message: 'Đã gửi khiếu nại. Admin sẽ xem xét yêu cầu.' })
+      await load()
+    } catch (failure) {
+      setDispute((current) => ({
+        ...current,
+        sending: false,
+        error: getApiError(failure).message,
+      }))
+    }
+  }
+
   function askCancel() {
     Alert.alert(
       `Huỷ đơn ${shortOrderId(orderId)}?`,
@@ -111,9 +187,35 @@ export default function OrderDetailScreen({ orderId }) {
   const waitingPayment = order?.status === 'WAITING_PAYMENT' && order?.paymentMethod === 'VNPAY'
   const step = orderStep(order?.status)
   const shop = shops[order?.items?.[0]?.shopId]?.value?.name
+  const delivered = isDelivered(order)
+  const activeReturn = state.returns.some((item) =>
+    ['PENDING', 'APPROVED', 'DISPUTED'].includes(item.status),
+  )
+  const returnable =
+    canRequestReturn(order) && !state.returns.some((item) => item.status !== 'CANCELLED')
 
   let footer = null
-  if (order && hasDelivery(order))
+  if (order?.status === 'DELIVERED' && !activeReturn)
+    footer = (
+      <ActionBar>
+        <Button
+          title="Theo dõi"
+          variant="secondary"
+          size="lg"
+          onPress={() =>
+            router.push({ pathname: '/delivery/[orderId]', params: { orderId: order.id } })
+          }
+        />
+        <Button
+          title="Đã nhận hàng"
+          size="lg"
+          style={styles.grow}
+          loading={completing}
+          onPress={askComplete}
+        />
+      </ActionBar>
+    )
+  else if (order && hasDelivery(order))
     footer = (
       <ActionBar>
         <Button
@@ -196,7 +298,28 @@ export default function OrderDetailScreen({ orderId }) {
                       <Text style={styles.meta}>
                         {`${item.quantity} × ${formatPrice(item.unitPrice)}`}
                       </Text>
+                      {delivered && state.reviewed.has(item.productId) ? (
+                        <Text style={styles.done}>Đã đánh giá</Text>
+                      ) : null}
                     </View>
+                    {delivered && !state.reviewed.has(item.productId) ? (
+                      <Button
+                        title="Đánh giá"
+                        variant="tonal"
+                        size="sm"
+                        icon={Star}
+                        onPress={() =>
+                          router.push({
+                            pathname: '/review/[orderId]',
+                            params: {
+                              orderId: order.id,
+                              productId: item.productId,
+                              variantId: item.variantId || '',
+                            },
+                          })
+                        }
+                      />
+                    ) : null}
                   </View>
                 </View>
               ))}
@@ -241,6 +364,49 @@ export default function OrderDetailScreen({ orderId }) {
             </Card>
           </Section>
 
+          {state.returns.length ? (
+            <Section title="Trả hàng">
+              {state.returns.map((item) => (
+                <Card key={item.id}>
+                  <View style={styles.statusRow}>
+                    <StatusPill
+                      label={RETURN_STATUS_LABELS[item.status] || item.status}
+                      tone={RETURN_STATUS_TONES[item.status]}
+                    />
+                    {item.createdAt ? (
+                      <Text style={styles.meta}>{displayDate(item.createdAt)}</Text>
+                    ) : null}
+                  </View>
+                  <KeyValue label="Lý do" value={item.reason} />
+                  {item.refundAmount != null ? (
+                    <KeyValue label="Hoàn" value={formatPrice(item.refundAmount)} tone="price" />
+                  ) : null}
+                  {item.sellerNote ? <KeyValue label="Gian hàng" value={item.sellerNote} /> : null}
+                  {item.adminNote ? <KeyValue label="Admin" value={item.adminNote} /> : null}
+                  {item.status === 'REJECTED' ? (
+                    <Button
+                      title="Khiếu nại lên Admin"
+                      variant="secondary"
+                      size="sm"
+                      onPress={() => setDispute({ id: item.id, reason: '', error: '' })}
+                    />
+                  ) : null}
+                </Card>
+              ))}
+            </Section>
+          ) : null}
+
+          {returnable ? (
+            <Button
+              title="Yêu cầu trả hàng"
+              variant="secondary"
+              icon={Undo2}
+              onPress={() =>
+                router.push({ pathname: '/return/[orderId]', params: { orderId: order.id } })
+              }
+            />
+          ) : null}
+
           {canCancelOrder(order) && (
             <Button
               title="Huỷ đơn hàng"
@@ -251,6 +417,32 @@ export default function OrderDetailScreen({ orderId }) {
           )}
         </>
       )}
+      {dispute ? (
+        <BottomSheet
+          title="Khiếu nại quyết định từ chối"
+          onClose={() => setDispute(null)}
+          footer={
+            <Button
+              title="Gửi khiếu nại"
+              size="lg"
+              loading={dispute.sending}
+              disabled={!dispute.reason.trim() || dispute.sending}
+              onPress={sendDispute}
+            />
+          }
+        >
+          <Field
+            label="Lý do khiếu nại"
+            value={dispute.reason}
+            onChangeText={(value) =>
+              setDispute((current) => ({ ...current, reason: value.slice(0, 500) }))
+            }
+            multiline
+            error={dispute.error}
+            hint="Admin xem minh chứng của bạn và phản hồi của gian hàng để phân xử."
+          />
+        </BottomSheet>
+      ) : null}
     </Screen>
   )
 }
@@ -264,5 +456,6 @@ const useStyles = makeStyles((colors) => ({
   label: { ...type.label, color: colors.text },
   body: { ...type.body, color: colors.muted },
   meta: { ...type.caption, color: colors.muted },
+  done: { ...type.caption, color: colors.success },
   grow: { flex: 1 },
 }))

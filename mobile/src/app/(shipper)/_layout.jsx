@@ -10,6 +10,7 @@ export default function ShipperLayout() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="assignment/[id]" />
         <Stack.Screen name="notifications" />
+        <Stack.Screen name="password" />
       </Stack>
     </ShipperProvider>
   )

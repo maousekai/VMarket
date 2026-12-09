@@ -5,7 +5,7 @@ import { setStatusBarStyle } from 'expo-status-bar'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Search, SearchX, WifiOff } from 'lucide-react-native'
 import { getApiError } from '../api/client'
-import { browseProducts, listCategories, PRODUCT_SORT } from '../api/shopApi'
+import { browseProducts, getForYou, listCategories, PRODUCT_SORT } from '../api/shopApi'
 import {
   BrandMark,
   Button,
@@ -65,12 +65,17 @@ export default function HomeScreen() {
   const badges = useBuyerBadges()
   const [state, setState] = useState({ items: [], loading: true, error: '' })
   const [categories, setCategories] = useState([])
+  const [forYou, setForYou] = useState([])
 
   const load = useCallback(async () => {
     setState((previous) => ({ ...previous, loading: true, error: '' }))
     listCategories()
       .then((tree) => setCategories((tree || []).filter((item) => item.active !== false)))
       .catch(() => {})
+    // Goi y la phan them: loi hay rong thi an khoi, trang van co "Ban chay".
+    getForYou({ limit: 6 })
+      .then(setForYou)
+      .catch(() => setForYou([]))
     try {
       const page = await browseProducts({ sort: PRODUCT_SORT.bestSelling, size: 10 })
       setState({ items: page?.content || [], loading: false, error: '' })
@@ -108,6 +113,11 @@ export default function HomeScreen() {
             />
           ))}
         </ChipRow>
+      ) : null}
+      {forYou.length ? (
+        <Section title="Dành cho bạn">
+          <ProductGrid products={forYou} />
+        </Section>
       ) : null}
       <Section
         title="Bán chạy ở Đà Nẵng"
