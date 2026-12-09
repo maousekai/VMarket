@@ -1,13 +1,31 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Pressable, Text, View } from 'react-native'
 import { router } from 'expo-router'
+import { History } from 'lucide-react-native'
 import { getApiError } from '../api/client'
 import { formatMoney, listMyAssignments, shortOrderId } from '../api/deliveryApi'
-import { Body, Button, Card, Heading, Lines, Loading, Notice, Screen } from '../components/ui'
-import { DELIVERY_STATUS_LABELS, displayDate } from '../deliveryStatus'
+import {
+  Button,
+  EmptyState,
+  Lines,
+  Loading,
+  Notice,
+  Screen,
+  Section,
+  StatusPill,
+} from '../components/ui'
+import { DELIVERY_STATUS_LABELS } from '../deliveryStatus'
+import { makeStyles, radius, spacing, type } from '../theme'
+import { badgeTone } from './AssignmentDetail'
 
 const PAGE_SIZE = 20
 const time = new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false })
 const day = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit' })
+const dayKey = new Intl.DateTimeFormat('vi-VN', {
+  weekday: 'long',
+  day: '2-digit',
+  month: '2-digit',
+})
 const at = (value) => (value ? `${time.format(new Date(value))}` : '')
 
 /** Hanh trinh mot don da ket thuc (frame 3.27): moc nhan phan cong, that bai, ket thuc, COD. */
@@ -34,8 +52,33 @@ function journey(assignment) {
   return lines
 }
 
-/** Tab "Lich su": chuyen da ket thuc, phan trang (scope=finished). */
+/** Nhom chuyen theo ngay ket thuc: "Hom nay · 5 don · COD 1.250.000d" (muc 6.4). */
+function groupByDay(items) {
+  const today = dayKey.format(new Date())
+  const groups = new Map()
+  for (const item of items) {
+    const when = item.completedAt || item.assignedAt
+    const label = when ? dayKey.format(new Date(when)) : 'Không rõ ngày'
+    if (!groups.has(label)) groups.set(label, [])
+    groups.get(label).push(item)
+  }
+  return [...groups].map(([label, rows]) => {
+    const cod = rows
+      .filter((row) => row.status === 'DELIVERED')
+      .reduce((sum, row) => sum + Number(row.codAmount || 0), 0)
+    return {
+      label: label === today ? 'Hôm nay' : label,
+      summary: [`${rows.length} đơn`, cod ? `COD ${formatMoney(cod)}` : null]
+        .filter(Boolean)
+        .join(' · '),
+      rows,
+    }
+  })
+}
+
+/** Tab "Lich su": chuyen da ket thuc nhom theo ngay, phan trang (scope=finished). */
 export default function HistoryScreen() {
+  const styles = useStyles()
   const [state, setState] = useState({ items: [], page: 0, more: false, loading: true, error: '' })
   const request = useRef(null)
 
@@ -80,30 +123,39 @@ export default function HistoryScreen() {
 
   return (
     <Screen
-      title="VMarket Shipper"
-      role="shipper"
+      title="Lịch sử giao đơn"
+      large
       refreshing={state.loading && !state.items.length}
       onRefresh={() => load()}
     >
-      <Heading>Lịch sử giao đơn</Heading>
       {state.error ? <Notice tone="danger">{state.error}</Notice> : null}
       {!state.loading && !state.items.length && !state.error && (
-        <Body muted>Chưa có chuyến nào kết thúc.</Body>
+        <EmptyState icon={History} title="Chưa có chuyến nào kết thúc" />
       )}
-      {state.items.map((assignment) => (
-        <Card
-          key={assignment.id}
-          title={`${shortOrderId(assignment.orderId)} · ${DELIVERY_STATUS_LABELS[assignment.status] || assignment.status}`}
-          onPress={() =>
-            router.push({ pathname: '/assignment/[id]', params: { id: assignment.id } })
-          }
-          accessibilityLabel={`Xem đơn ${shortOrderId(assignment.orderId)}`}
-        >
-          <Lines lines={journey(assignment)} />
-          {assignment.completedAt ? (
-            <Body muted>Kết thúc {displayDate(assignment.completedAt)}</Body>
-          ) : null}
-        </Card>
+      {groupByDay(state.items).map((group) => (
+        <Section key={group.label} title={group.label} meta={group.summary}>
+          {group.rows.map((assignment) => (
+            <Pressable
+              key={assignment.id}
+              accessibilityRole="button"
+              accessibilityLabel={`Xem đơn ${shortOrderId(assignment.orderId)}`}
+              onPress={() =>
+                router.push({ pathname: '/assignment/[id]', params: { id: assignment.id } })
+              }
+              style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+            >
+              <View style={styles.head}>
+                <Text style={styles.code}>{shortOrderId(assignment.orderId)}</Text>
+                <StatusPill
+                  label={DELIVERY_STATUS_LABELS[assignment.status] || assignment.status}
+                  tone={badgeTone(assignment.status)}
+                />
+                <Text style={styles.time}>{at(assignment.completedAt)}</Text>
+              </View>
+              <Lines lines={journey(assignment)} style={styles.journey} />
+            </Pressable>
+          ))}
+        </Section>
       ))}
       {state.loading && <Loading />}
       {state.more && !state.loading && (
@@ -112,3 +164,19 @@ export default function HistoryScreen() {
     </Screen>
   )
 }
+
+const useStyles = makeStyles((colors) => ({
+  card: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
+    padding: spacing(4),
+    gap: spacing(2),
+  },
+  pressed: { opacity: 0.85 },
+  head: { flexDirection: 'row', alignItems: 'center', gap: spacing(2) },
+  code: { ...type.label, color: colors.text, flex: 1 },
+  time: { ...type.caption, color: colors.muted },
+  journey: { ...type.caption, color: colors.muted },
+}))

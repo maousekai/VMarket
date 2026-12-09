@@ -53,11 +53,12 @@ it('opens the tracking screen from a deep link for a buyer', async () => {
   expect(getDelivery).toHaveBeenCalledWith('order-1', expect.anything())
 })
 
-it('shows the three buyer tabs on the home screen', async () => {
+it('shows the four buyer tabs on the home screen', async () => {
   signIn(['BUYER'])
   await renderRouter('./src/app', { initialUrl: '/' })
-  expect(await screen.findByText('VMarket · Đà Nẵng')).toBeTruthy()
-  for (const tab of ['Trang chủ', 'Giỏ hàng', 'Tài khoản'])
+  expect(await screen.findByText('VMarket')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Giỏ hàng' })).toBeTruthy()
+  for (const tab of ['Trang chủ', 'Danh mục', 'Đơn hàng', 'Tài khoản'])
     expect(screen.getByRole('tab', { name: tab })).toBeTruthy()
 })
 
@@ -65,7 +66,7 @@ it('shows the three shipper tabs for a shipper account', async () => {
   signIn(['SHIPPER'])
   await renderRouter('./src/app', { initialUrl: '/' })
   expect(await screen.findByText('Đơn được phân công')).toBeTruthy()
-  for (const tab of ['Đơn giao', 'Vị trí', 'Lịch sử'])
+  for (const tab of ['Đơn giao', 'Lịch sử', 'Tài khoản'])
     expect(screen.getByRole('tab', { name: tab })).toBeTruthy()
   expect(listMyAssignments).toHaveBeenCalledWith({ scope: 'active' })
 })

@@ -44,8 +44,9 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <ThemeProvider>
         <AuthProvider>
-          {/* Header luon xanh primary nen chu thanh trang thai mau sang o ca hai che do. */}
-          <StatusBar style="light" />
+          {/* App bar nen surface: chu thanh trang thai theo che do sang / toi. Trang chu va man chao
+              (nen gradient) tu doi sang "light" khi dang hien. */}
+          <StatusBar style="auto" />
           <RootNavigator />
         </AuthProvider>
       </ThemeProvider>

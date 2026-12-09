@@ -8,7 +8,9 @@ import {
   verifyRegistrationOtp,
 } from '../api/authApi'
 import { getApiError } from '../api/client'
-import { Body, Button, Field, Heading, Notice, Screen } from '../components/ui'
+import { Body, Button, Field, Notice } from '../components/ui'
+import AuthLayout from './AuthLayout'
+import PasswordChecklist, { isPasswordValid } from './PasswordChecklist'
 
 export default function AccountAccessScreen({ register = false }) {
   const [step, setStep] = useState('email')
@@ -67,9 +69,9 @@ export default function AccountAccessScreen({ register = false }) {
       }
     })
 
+  const back = () => (router.canGoBack() ? router.back() : router.replace('/login'))
   return (
-    <Screen title={title}>
-      <Heading>{title}</Heading>
+    <AuthLayout title={title} onBack={back}>
       {step === 'done' ? (
         <Notice tone="success">Đã đổi mật khẩu. Hãy đăng nhập bằng mật khẩu mới.</Notice>
       ) : (
@@ -114,15 +116,17 @@ export default function AccountAccessScreen({ register = false }) {
             />
           )}
           {register !== verifying && (
-            <Field
-              label={register ? 'Mật khẩu' : 'Mật khẩu mới'}
-              value={password}
-              onChangeText={setPassword}
-              secure
-              autoComplete="new-password"
-              hint="8–32 ký tự, có chữ hoa, số và ký tự đặc biệt."
-              error={error?.fieldErrors.password || error?.fieldErrors.newPassword}
-            />
+            <>
+              <Field
+                label={register ? 'Mật khẩu' : 'Mật khẩu mới'}
+                value={password}
+                onChangeText={setPassword}
+                secure
+                autoComplete="new-password"
+                error={error?.fieldErrors.password || error?.fieldErrors.newPassword}
+              />
+              <PasswordChecklist password={password} />
+            </>
           )}
           {error && <Notice tone="danger">{error.message}</Notice>}
           {resent && !error && <Notice tone="success">Đã gửi lại mã xác thực.</Notice>}
@@ -130,13 +134,14 @@ export default function AccountAccessScreen({ register = false }) {
             <>
               <Button
                 title={register ? 'Xác thực email' : 'Đặt lại mật khẩu'}
+                size="lg"
                 onPress={confirm}
                 loading={busy}
-                disabled={code.length !== 6 || (!register && !password)}
+                disabled={code.length !== 6 || (!register && !isPasswordValid(password))}
               />
               <Button
                 title="Gửi lại mã"
-                variant="secondary"
+                variant="text"
                 disabled={busy}
                 onPress={() =>
                   run(async () => {
@@ -150,18 +155,15 @@ export default function AccountAccessScreen({ register = false }) {
           ) : (
             <Button
               title={register ? 'Tạo tài khoản' : 'Gửi mã đặt lại'}
+              size="lg"
               onPress={start}
               loading={busy}
-              disabled={!address || (register && (!username.trim() || !password))}
+              disabled={!address || (register && (!username.trim() || !isPasswordValid(password)))}
             />
           )}
         </>
       )}
-      <Button
-        title="Về đăng nhập"
-        variant="secondary"
-        onPress={() => (router.canGoBack() ? router.back() : router.replace('/login'))}
-      />
-    </Screen>
+      <Button title="Về đăng nhập" variant="secondary" size="lg" onPress={back} />
+    </AuthLayout>
   )
 }

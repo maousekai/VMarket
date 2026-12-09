@@ -150,3 +150,15 @@ export const markNotificationRead = async (id) =>
 
 export const markAllNotificationsRead = async () =>
   (await client.patch('/api/notifications/read-all')).data
+
+/** {count}: so thong bao chua doc (badge chuong tren app bar). */
+export const getUnreadNotificationCount = async () =>
+  (await client.get('/api/notifications/unread-count')).data
+
+/** {categories: [{key, label, email, push}]}: nhom thong bao va kenh email/push dang bat. */
+export const getNotificationPreferences = async () =>
+  (await client.get('/api/notifications/preferences')).data
+
+/** Chi gui nhom can doi; backend giu nguyen cac nhom khong co trong body. */
+export const updateNotificationPreferences = async (categories) =>
+  (await client.put('/api/notifications/preferences', { categories })).data

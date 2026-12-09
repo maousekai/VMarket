@@ -13,6 +13,7 @@ import {
   getProduct,
   getShop,
   listMyAddresses,
+  removeCartItem,
   validateCart,
 } from '../api/shopApi'
 import { notificationTarget } from '../components/NotificationsScreen'
@@ -132,9 +133,10 @@ describe('product detail', () => {
     addCartItem.mockResolvedValue({})
     await render(<ProductScreen productId="p1" />)
     expect(await screen.findByText('Áo Polo Nam Cotton Pique')).toBeTruthy()
-    expect(await screen.findByText('Danang Local Brand · Đà Nẵng')).toBeTruthy()
-    expect(screen.getByText('Còn 60 sản phẩm · Số lượng 1')).toBeTruthy()
-    await fireEvent.press(screen.getByText('+'))
+    expect(await screen.findByText('Danang Local Brand')).toBeTruthy()
+    expect(screen.getByText('Còn 60 sản phẩm')).toBeTruthy()
+    expect(screen.getByLabelText('Số lượng 1')).toBeTruthy()
+    await fireEvent.press(screen.getByLabelText('Tăng số lượng'))
     await fireEvent.press(screen.getByText('Thêm vào giỏ'))
     await waitFor(() =>
       expect(addCartItem).toHaveBeenCalledWith({
@@ -157,12 +159,11 @@ describe('product detail', () => {
 })
 
 describe('cart', () => {
-  it('groups by shop, shows free shipping and the delivery address', async () => {
+  it('groups by shop with free shipping and a sticky total', async () => {
     await render(<CartScreen />)
     expect(await screen.findByText('Danang Local Brand')).toBeTruthy()
-    expect(screen.getAllByText('Phí giao: Miễn phí')).toHaveLength(2)
-    expect(screen.getByText('Tổng: 568.000đ')).toBeTruthy()
-    expect(screen.getByText('120 Hoàng Diệu, Phường Hải Châu, Thành phố Đà Nẵng')).toBeTruthy()
+    expect(screen.getAllByText('Miễn phí')).toHaveLength(2)
+    expect(screen.getByText('568.000đ')).toBeTruthy()
     expect(screen.queryByText(/15\.000/)).toBeNull()
   })
 
@@ -172,17 +173,16 @@ describe('cart', () => {
       issues: [{ productId: 'p1', variantId: 'v1', message: 'Giá đã tăng lên 259.000đ' }],
     })
     await render(<CartScreen />)
-    await fireEvent.press(await screen.findByText('Đặt hàng · 568.000đ'))
+    await fireEvent.press(await screen.findByText('Đặt hàng'))
     expect(await screen.findByText('Giá đã thay đổi')).toBeTruthy()
     expect(screen.getByText(/Giá đã tăng lên 259\.000đ/)).toBeTruthy()
     expect(router.push).not.toHaveBeenCalledWith('/checkout')
   })
 
-  it('continues to checkout with the chosen address once the cart is valid', async () => {
+  it('continues to checkout once the cart is valid', async () => {
     validateCart.mockResolvedValue({ ok: true, issues: [] })
     await render(<CartScreen />)
-    await fireEvent.press(await screen.findByText('Thanh toán khi nhận hàng (COD)'))
-    await fireEvent.press(screen.getByText('Đặt hàng · 568.000đ'))
+    await fireEvent.press(await screen.findByText('Đặt hàng'))
     await waitFor(() => expect(router.push).toHaveBeenCalledWith('/checkout'))
   })
 
@@ -192,17 +192,44 @@ describe('cart', () => {
     expect(await screen.findByText('Giỏ hàng trống')).toBeTruthy()
   })
 
-  it('asks for an address when the buyer has none', async () => {
-    listMyAddresses.mockResolvedValue([])
+  it('undoes a removed line', async () => {
+    removeCartItem.mockResolvedValue({ ...cart, groups: cart.groups.slice(1) })
+    addCartItem.mockResolvedValue(cart)
     await render(<CartScreen />)
-    expect(await screen.findByText(/Chưa có địa chỉ nhận hàng/)).toBeTruthy()
-    expect(screen.getByRole('button', { name: /Đặt hàng/ }).props.accessibilityState.disabled).toBe(
-      true,
+    await screen.findByText('Danang Local Brand')
+    await fireEvent.press(screen.getAllByLabelText(/^Xoá /)[0])
+    expect(removeCartItem).toHaveBeenCalledWith('p1', 'v1')
+    await fireEvent.press(await screen.findByText('Hoàn tác'))
+    await waitFor(() =>
+      expect(addCartItem).toHaveBeenCalledWith({
+        productId: 'p1',
+        variantId: 'v1',
+        shopId: 'shop-1',
+        quantity: 1,
+      }),
     )
   })
 })
 
 describe('checkout', () => {
+  it('shows the delivery address and lets the buyer pick the payment method', async () => {
+    await render(<CheckoutScreen />)
+    expect(
+      await screen.findByText('120 Hoàng Diệu, Phường Hải Châu, Thành phố Đà Nẵng'),
+    ).toBeTruthy()
+    await fireEvent.press(screen.getByText('Thanh toán khi nhận hàng (COD)'))
+    expect(await screen.findByText('Đặt 2 đơn COD')).toBeTruthy()
+  })
+
+  it('asks for an address when the buyer has none', async () => {
+    listMyAddresses.mockResolvedValue([])
+    await render(<CheckoutScreen />)
+    expect(await screen.findByText(/Chưa có địa chỉ nhận hàng/)).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: /Đặt 2 đơn/ }).props.accessibilityState.disabled,
+    ).toBe(true)
+  })
+
   it('places one COD order per shop and opens the success screen', async () => {
     setCheckout({ addressId: 'addr-1', paymentMethod: 'COD' })
     checkoutOrders.mockResolvedValue([{ id: 'o1' }, { id: 'o2' }])
@@ -242,7 +269,7 @@ describe('checkout', () => {
     setCheckout({ addressId: 'addr-1', paymentMethod: 'VNPAY' })
     checkoutOrders.mockResolvedValue([{ id: 'o1' }, { id: 'o2' }])
     await render(<CheckoutScreen />)
-    await fireEvent.press(await screen.findByText('Đặt 2 đơn và thanh toán VNPay'))
+    await fireEvent.press(await screen.findByText('Đặt 2 đơn · VNPay'))
     await waitFor(() =>
       expect(router.replace).toHaveBeenCalledWith({
         pathname: '/payment/[orderId]',
@@ -322,10 +349,9 @@ describe('order detail', () => {
     cancelOrder.mockResolvedValue({ ...order, status: 'CANCELLED' })
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
     await render(<OrderDetailScreen orderId={order.id} />)
-    expect(
-      await screen.findByText('Áo Polo Nam Cotton Pique / Navy · L · 1 × 249.000đ'),
-    ).toBeTruthy()
-    expect(screen.getByText(/phí giao miễn phí/)).toBeTruthy()
+    expect(await screen.findByText('Áo Polo Nam Cotton Pique / Navy · L')).toBeTruthy()
+    expect(screen.getByText('1 × 249.000đ')).toBeTruthy()
+    expect(screen.getByText('Miễn phí')).toBeTruthy()
     await fireEvent.press(screen.getByText('Huỷ đơn hàng'))
     const buttons = alert.mock.calls[0][2]
     await act(async () => {

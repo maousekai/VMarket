@@ -1,6 +1,21 @@
 import { useCallback, useRef, useState } from 'react'
-import { Alert } from 'react-native'
+import { Alert, Pressable, Text, View } from 'react-native'
 import { router, useFocusEffect } from 'expo-router'
+import {
+  Bell,
+  ChevronDown,
+  CircleCheck,
+  Clock,
+  KeyRound,
+  LogOut,
+  MapPin,
+  Plus,
+  ReceiptText,
+  Settings2,
+  Truck,
+  UserPen,
+  Wallet,
+} from 'lucide-react-native'
 import { getApiError } from '../api/client'
 import {
   changeMyPassword,
@@ -14,23 +29,25 @@ import {
   updateMyProfile,
 } from '../api/shopApi'
 import { useAuth } from '../auth/AuthProvider'
+import PasswordChecklist, { isPasswordValid } from '../auth/PasswordChecklist'
 import {
-  Badge,
-  Body,
+  ActionBar,
+  Avatar,
+  BottomSheet,
   Button,
-  Caption,
-  Card,
   Choice,
+  EmptyState,
   Field,
-  Heading,
-  Label,
-  Lines,
+  ListGroup,
+  ListRow,
   Loading,
   Notice,
   Screen,
+  Section,
+  StatusPill,
 } from '../components/ui'
 import { DA_NANG_PROVINCE, DA_NANG_WARDS } from '../data/daNangAddress'
-import BuyerNav from './BuyerNav'
+import { makeStyles, radius, spacing, type, useTheme } from '../theme'
 import { formatAddress } from './CartScreen'
 import { setCheckout, useCheckout } from './checkoutStore'
 
@@ -61,45 +78,94 @@ export function AccountScreen() {
     }, []),
   )
 
+  const styles = useStyles()
+  const { colors } = useTheme()
   const fallback = addresses.find((address) => address.isDefault) || addresses[0]
+  const name = profile?.fullName || session?.username || 'Tài khoản'
+  const shortcuts = [
+    { key: 'pay', label: 'Chờ thanh toán', icon: Wallet },
+    { key: 'confirm', label: 'Chờ xác nhận', icon: Clock },
+    { key: 'shipping', label: 'Đang giao', icon: Truck },
+    { key: 'done', label: 'Đã giao', icon: CircleCheck },
+  ]
   return (
-    <Screen title="Tài khoản">
-      <Heading>{profile?.fullName || session?.username || 'Tài khoản'}</Heading>
-      <Caption>{profile?.email || session?.email || ''}</Caption>
+    <Screen title="Tài khoản" large>
+      <View style={styles.profile}>
+        <Avatar name={name} size={56} />
+        <View style={styles.flex}>
+          <Text style={styles.name} numberOfLines={1}>
+            {name}
+          </Text>
+          <Text style={styles.meta} numberOfLines={1}>
+            {profile?.email || session?.email || ''}
+          </Text>
+        </View>
+      </View>
       {error ? <Notice tone="danger">{error}</Notice> : null}
-      <Button title="Chỉnh sửa hồ sơ" variant="secondary" onPress={() => router.push('/profile')} />
-      <Button title="Đổi mật khẩu" variant="secondary" onPress={() => router.push('/password')} />
-      {fallback ? (
-        <Card title="Địa chỉ mặc định">
-          <Lines
-            lines={[`${fallback.recipientName} · ${fallback.phone}`, formatAddress(fallback)]}
+      <Section title="Đơn mua" action="Xem tất cả" onAction={() => router.navigate('/orders')}>
+        <View style={styles.shortcuts}>
+          {shortcuts.map((item) => {
+            const ShortcutIcon = item.icon
+            return (
+              <Pressable
+                key={item.key}
+                accessibilityRole="button"
+                accessibilityLabel={`Đơn ${item.label.toLowerCase()}`}
+                onPress={() => router.navigate('/orders')}
+                style={styles.shortcut}
+              >
+                <ShortcutIcon size={24} color={colors.primary} strokeWidth={2} />
+                <Text style={styles.shortcutText} numberOfLines={2}>
+                  {item.label}
+                </Text>
+              </Pressable>
+            )
+          })}
+        </View>
+      </Section>
+      <Section title="Tài khoản">
+        <ListGroup>
+          <ListRow icon={UserPen} title="Chỉnh sửa hồ sơ" onPress={() => router.push('/profile')} />
+          <ListRow
+            icon={MapPin}
+            title={addresses.length > 1 ? `Sổ địa chỉ · ${addresses.length} địa chỉ` : 'Sổ địa chỉ'}
+            subtitle={
+              fallback ? formatAddress(fallback) : 'Thêm địa chỉ nhận hàng để đặt hàng nhanh hơn.'
+            }
+            onPress={() => router.push('/addresses')}
           />
-        </Card>
-      ) : (
-        <Card title="Chưa có địa chỉ">
-          <Body>Thêm địa chỉ nhận hàng để đặt hàng nhanh hơn.</Body>
-        </Card>
-      )}
-      <Button
-        title={addresses.length > 1 ? `Sổ địa chỉ · ${addresses.length} địa chỉ` : 'Sổ địa chỉ'}
-        variant="secondary"
-        onPress={() => router.push('/addresses')}
-      />
-      <Button
-        title="Thêm địa chỉ"
-        onPress={() => router.push({ pathname: '/addresses/[id]', params: { id: 'new' } })}
-      />
-      <Button title="Đơn hàng của tôi" variant="secondary" onPress={() => router.push('/orders')} />
-      <Button title="Thông báo" variant="secondary" onPress={() => router.push('/notifications')} />
-      <Button
-        title="Đăng xuất"
-        variant="secondary"
-        loading={signingOut}
-        onPress={async () => {
-          setSigningOut(true)
-          await logout()
-        }}
-      />
+          <ListRow icon={KeyRound} title="Đổi mật khẩu" onPress={() => router.push('/password')} />
+        </ListGroup>
+      </Section>
+      <Section title="Khác">
+        <ListGroup>
+          <ListRow
+            icon={ReceiptText}
+            title="Đơn hàng của tôi"
+            onPress={() => router.navigate('/orders')}
+          />
+          <ListRow icon={Bell} title="Thông báo" onPress={() => router.push('/notifications')} />
+          <ListRow
+            icon={Settings2}
+            title="Cài đặt thông báo"
+            onPress={() => router.push('/notification-settings')}
+          />
+          <ListRow
+            icon={LogOut}
+            title={signingOut ? 'Đang đăng xuất…' : 'Đăng xuất'}
+            danger
+            chevron={false}
+            onPress={
+              signingOut
+                ? undefined
+                : async () => {
+                    setSigningOut(true)
+                    await logout()
+                  }
+            }
+          />
+        </ListGroup>
+      </Section>
     </Screen>
   )
 }
@@ -155,7 +221,22 @@ export function ProfileScreen() {
   }
 
   return (
-    <Screen title="Sửa hồ sơ" footer={<BuyerNav active="account" />}>
+    <Screen
+      title="Sửa hồ sơ"
+      back="/account"
+      footer={
+        <ActionBar>
+          <Button
+            title="Lưu thay đổi"
+            size="lg"
+            style={{ flex: 1 }}
+            loading={busy}
+            disabled={Boolean(phoneError)}
+            onPress={save}
+          />
+        </ActionBar>
+      }
+    >
       {!profile && !result ? <Loading /> : null}
       <Field
         label="Họ và tên"
@@ -172,17 +253,11 @@ export function ProfileScreen() {
         error={phoneError || result?.error?.fieldErrors?.phone}
       />
       {result?.ok ? (
-        <Card title="Đã lưu thay đổi">
-          <Body>Hồ sơ của bạn đã được cập nhật.</Body>
-        </Card>
+        <Notice tone="success">Đã lưu thay đổi. Hồ sơ của bạn đã được cập nhật.</Notice>
       ) : null}
       {result?.error ? (
-        <Card title="Chưa lưu được">
-          <Body>{`${result.error.message} Bạn có thể thử lưu lại.`}</Body>
-        </Card>
+        <Notice tone="danger">{`Chưa lưu được. ${result.error.message} Bạn có thể thử lưu lại.`}</Notice>
       ) : null}
-      <Button title="Lưu thay đổi" loading={busy} disabled={Boolean(phoneError)} onPress={save} />
-      <Button title="Quay lại" variant="secondary" onPress={() => router.back()} />
     </Screen>
   )
 }
@@ -195,7 +270,7 @@ export function PasswordScreen() {
   const set = (key) => (value) => setValues((previous) => ({ ...previous, [key]: value }))
   const mismatch =
     values.confirm && values.confirm !== values.next ? 'Mật khẩu nhập lại chưa khớp.' : ''
-  const ready = values.current && values.next.length >= 8 && !mismatch && values.confirm
+  const ready = values.current && isPasswordValid(values.next) && !mismatch && values.confirm
 
   async function save() {
     setBusy(true)
@@ -212,7 +287,22 @@ export function PasswordScreen() {
   }
 
   return (
-    <Screen title="Đổi mật khẩu" footer={<BuyerNav active="account" />}>
+    <Screen
+      title="Đổi mật khẩu"
+      back="/account"
+      footer={
+        <ActionBar>
+          <Button
+            title="Đổi mật khẩu"
+            size="lg"
+            style={{ flex: 1 }}
+            loading={busy}
+            disabled={!ready}
+            onPress={save}
+          />
+        </ActionBar>
+      }
+    >
       <Field
         label="Mật khẩu hiện tại"
         secure
@@ -223,11 +313,11 @@ export function PasswordScreen() {
       <Field
         label="Mật khẩu mới"
         secure
-        hint="Ít nhất 8 ký tự."
         value={values.next}
         onChangeText={set('next')}
         error={result?.error?.fieldErrors?.newPassword}
       />
+      <PasswordChecklist password={values.next} />
       <Field
         label="Nhập lại mật khẩu mới"
         secure
@@ -237,8 +327,6 @@ export function PasswordScreen() {
       />
       {result?.ok ? <Notice tone="success">Đã đổi mật khẩu.</Notice> : null}
       {result?.error ? <Notice tone="danger">{result.error.message}</Notice> : null}
-      <Button title="Đổi mật khẩu" loading={busy} disabled={!ready} onPress={save} />
-      <Button title="Quay lại" variant="secondary" onPress={() => router.back()} />
     </Screen>
   )
 }
@@ -291,58 +379,76 @@ export function AddressesScreen({ pick = false }) {
   return (
     <Screen
       title={pick ? 'Chọn địa chỉ nhận hàng' : 'Sổ địa chỉ'}
-      footer={<BuyerNav active={pick ? 'cart' : 'account'} />}
+      back={pick ? '/checkout' : '/account'}
+      footer={
+        <ActionBar>
+          <Button
+            title="Thêm địa chỉ"
+            size="lg"
+            icon={Plus}
+            style={{ flex: 1 }}
+            onPress={() => router.push({ pathname: '/addresses/[id]', params: { id: 'new' } })}
+          />
+        </ActionBar>
+      }
     >
       {state.loading ? <Loading /> : null}
       {state.error ? <Notice tone="danger">{state.error}</Notice> : null}
       {notice ? <Notice tone={notice.tone}>{notice.message}</Notice> : null}
       {!state.loading && !state.items.length && !state.error ? (
-        <Card title="Chưa có địa chỉ">
-          <Body>Thêm địa chỉ nhận hàng trong Thành phố Đà Nẵng để đặt hàng.</Body>
-        </Card>
+        <EmptyState
+          icon={MapPin}
+          title="Chưa có địa chỉ"
+          message="Thêm địa chỉ nhận hàng trong Thành phố Đà Nẵng để đặt hàng."
+        />
       ) : null}
-      {state.items.map((address) => (
-        <Card key={address.id} title={`${address.recipientName} · ${address.phone}`}>
-          <Lines
-            lines={[formatAddress(address), address.note ? `Ghi chú: ${address.note}` : null]}
+      {state.items.map((address) =>
+        pick ? (
+          <Choice
+            key={address.id}
+            value={`${address.recipientName} · ${address.phone}`}
+            description={formatAddress(address)}
+            selected={checkout.addressId === address.id}
+            onPress={() => {
+              setCheckout({ addressId: address.id })
+              router.back()
+            }}
           />
-          {address.isDefault ? <Badge label="Mặc định" tone="success" /> : null}
-          {pick ? (
-            <Button
-              title={checkout.addressId === address.id ? 'Đang chọn' : 'Giao đến địa chỉ này'}
-              onPress={() => {
-                setCheckout({ addressId: address.id })
-                router.back()
-              }}
-            />
-          ) : (
-            <>
-              <Button
-                title="Sửa địa chỉ"
-                variant="secondary"
-                onPress={() =>
-                  router.push({ pathname: '/addresses/[id]', params: { id: address.id } })
-                }
-              />
-              {!address.isDefault ? (
-                <Button
-                  title="Đặt làm mặc định"
-                  variant="secondary"
-                  onPress={() =>
-                    run(() => setDefaultAddress(address.id), 'Địa chỉ mặc định đã đổi.')
-                  }
-                />
-              ) : null}
-              <Button title="Xoá địa chỉ" variant="secondary" onPress={() => askDelete(address)} />
-            </>
-          )}
-        </Card>
-      ))}
-      <Button
-        title="Thêm địa chỉ"
-        onPress={() => router.push({ pathname: '/addresses/[id]', params: { id: 'new' } })}
-      />
+        ) : (
+          <AddressCard
+            key={address.id}
+            address={address}
+            onEdit={() => router.push({ pathname: '/addresses/[id]', params: { id: address.id } })}
+            onDefault={() => run(() => setDefaultAddress(address.id), 'Địa chỉ mặc định đã đổi.')}
+            onDelete={() => askDelete(address)}
+          />
+        ),
+      )}
     </Screen>
+  )
+}
+
+/** The dia chi trong So dia chi: ten, SDT, dia chi, pill "Mac dinh", hang nut chu. */
+function AddressCard({ address, onEdit, onDefault, onDelete }) {
+  const styles = useStyles()
+  return (
+    <View style={styles.addressCard}>
+      <View style={styles.addressHead}>
+        <Text style={styles.label} numberOfLines={1}>
+          {`${address.recipientName} · ${address.phone}`}
+        </Text>
+        {address.isDefault ? <StatusPill label="Mặc định" tone="success" /> : null}
+      </View>
+      <Text style={styles.body}>{formatAddress(address)}</Text>
+      {address.note ? <Text style={styles.meta}>{`Ghi chú: ${address.note}`}</Text> : null}
+      <View style={styles.addressActions}>
+        <Button title="Sửa địa chỉ" variant="text" size="sm" onPress={onEdit} />
+        {!address.isDefault ? (
+          <Button title="Đặt làm mặc định" variant="text" size="sm" onPress={onDefault} />
+        ) : null}
+        <Button title="Xoá địa chỉ" variant="dangerText" size="sm" onPress={onDelete} />
+      </View>
+    </View>
   )
 }
 
@@ -440,7 +546,12 @@ export function AddressFormScreen({ addressId }) {
   return (
     <Screen
       title={creating ? 'Thêm địa chỉ' : 'Sửa địa chỉ'}
-      footer={<BuyerNav active="account" />}
+      back="/addresses"
+      footer={
+        <ActionBar>
+          <Button title="Lưu địa chỉ" size="lg" style={{ flex: 1 }} loading={busy} onPress={save} />
+        </ActionBar>
+      }
     >
       {!loaded ? <Loading /> : null}
       <Field
@@ -464,15 +575,17 @@ export function AddressFormScreen({ addressId }) {
         onChangeText={set('streetAddress')}
         error={errors.streetAddress}
       />
-      <Label>Phường / xã</Label>
-      <Choice
-        value={values.ward || 'Chọn phường / xã'}
-        selected={Boolean(values.ward)}
-        onPress={() => setPickingWard((value) => !value)}
+      <WardSelect value={values.ward} error={errors.ward} onPress={() => setPickingWard(true)} />
+      <Field
+        label="Tỉnh / thành"
+        value={DA_NANG_PROVINCE}
+        editable={false}
+        hint="Hiện chỉ giao trong Đà Nẵng."
       />
-      {errors.ward ? <Notice tone="danger">{errors.ward}</Notice> : null}
+      <Field label="Ghi chú" value={values.note} maxLength={255} onChangeText={set('note')} />
+      {message ? <Notice tone="danger">{`Địa chỉ không hợp lệ. ${message}`}</Notice> : null}
       {pickingWard ? (
-        <Card title="Chọn phường / xã">
+        <BottomSheet title="Chọn phường / xã" onClose={() => setPickingWard(false)}>
           <Field placeholder="Lọc theo tên" value={wardFilter} onChangeText={setWardFilter} />
           {wards.map((ward) => (
             <Choice
@@ -485,17 +598,81 @@ export function AddressFormScreen({ addressId }) {
               }}
             />
           ))}
-        </Card>
+        </BottomSheet>
       ) : null}
-      <Choice label="Tỉnh / thành" value={`${DA_NANG_PROVINCE} (hiện chỉ giao trong Đà Nẵng)`} />
-      <Field label="Ghi chú" value={values.note} maxLength={255} onChangeText={set('note')} />
-      {message ? (
-        <Card title="Địa chỉ không hợp lệ">
-          <Body>{message}</Body>
-        </Card>
-      ) : null}
-      <Button title="Lưu địa chỉ" loading={busy} onPress={save} />
-      <Button title="Huỷ" variant="secondary" onPress={() => router.back()} />
     </Screen>
   )
 }
+
+/** O chon phuong / xa dang Field, mo bottom sheet. */
+function WardSelect({ value, error, onPress }) {
+  const styles = useStyles()
+  const { colors } = useTheme()
+  return (
+    <View style={styles.field}>
+      <Text style={styles.label}>Phường / xã</Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={value || 'Chọn phường / xã'}
+        onPress={onPress}
+        style={[styles.select, error && styles.selectError]}
+      >
+        <Text style={[styles.selectText, !value && styles.placeholder]}>
+          {value || 'Chọn phường / xã'}
+        </Text>
+        <ChevronDown size={20} color={colors.muted} strokeWidth={2} />
+      </Pressable>
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+    </View>
+  )
+}
+
+const useStyles = makeStyles((colors) => ({
+  flex: { flex: 1, gap: 2 },
+  profile: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing(4),
+    paddingVertical: spacing(2),
+  },
+  name: { ...type.titleLarge, color: colors.text },
+  meta: { ...type.caption, color: colors.muted },
+  label: { ...type.label, color: colors.text, flexShrink: 1 },
+  body: { ...type.body, color: colors.muted },
+  shortcuts: {
+    flexDirection: 'row',
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
+    paddingVertical: spacing(3),
+  },
+  shortcut: { flex: 1, alignItems: 'center', gap: spacing(1.5), minHeight: 64 },
+  shortcutText: { ...type.caption, color: colors.text, textAlign: 'center' },
+  addressCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
+    padding: spacing(4),
+    paddingBottom: spacing(1),
+    gap: spacing(1),
+  },
+  addressHead: { flexDirection: 'row', alignItems: 'center', gap: spacing(2) },
+  addressActions: { flexDirection: 'row', flexWrap: 'wrap', marginLeft: -spacing(3) },
+  field: { gap: spacing(1.5) },
+  select: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.outline,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing(4),
+    backgroundColor: colors.surface,
+  },
+  selectError: { borderColor: colors.danger },
+  selectText: { ...type.bodyLarge, color: colors.text, flex: 1 },
+  placeholder: { color: colors.subtle },
+  error: { ...type.caption, color: colors.danger },
+}))

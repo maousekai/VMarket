@@ -127,3 +127,41 @@ export const hasDelivery = (order) =>
   ['PROCESSING', 'SHIPPED', 'DELIVERED', 'DELIVERY_FAILED', 'RETURNED_TO_SELLER'].includes(
     order?.status,
   )
+
+/** Mau pill trang thai don (StatusPill). */
+export const ORDER_STATUS_TONES = Object.freeze({
+  WAITING_PAYMENT: 'warning',
+  PENDING: 'info',
+  PROCESSING: 'info',
+  SHIPPED: 'info',
+  DELIVERED: 'success',
+  COMPLETED: 'success',
+  CANCELLED: 'neutral',
+  DELIVERY_FAILED: 'danger',
+  RETURNED_TO_SELLER: 'neutral',
+})
+
+/** Tab loc trang thai o man Don hang (muc 5.8). */
+export const ORDER_FILTERS = Object.freeze([
+  { key: 'all', label: 'Tất cả', statuses: null },
+  { key: 'pay', label: 'Chờ thanh toán', statuses: ['WAITING_PAYMENT'] },
+  { key: 'confirm', label: 'Chờ xác nhận', statuses: ['PENDING'] },
+  { key: 'shipping', label: 'Đang giao', statuses: ['PROCESSING', 'SHIPPED'] },
+  { key: 'done', label: 'Đã giao', statuses: ['DELIVERED', 'COMPLETED'] },
+  {
+    key: 'closed',
+    label: 'Đã huỷ / hoàn',
+    statuses: ['CANCELLED', 'DELIVERY_FAILED', 'RETURNED_TO_SELLER'],
+  },
+])
+
+export const ORDER_STEPS = ['Đã đặt', 'Shop xác nhận', 'Đang giao', 'Đã nhận']
+
+/** Vi tri tren tien trinh 4 moc; -1 khi don da huy / hoan (khong ve tien trinh). */
+export function orderStep(status) {
+  if (['WAITING_PAYMENT', 'PENDING'].includes(status)) return 0
+  if (status === 'PROCESSING') return 1
+  if (status === 'SHIPPED') return 2
+  if (['DELIVERED', 'COMPLETED'].includes(status)) return 3
+  return -1
+}

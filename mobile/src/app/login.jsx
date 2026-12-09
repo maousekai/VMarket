@@ -2,9 +2,14 @@ import { useState } from 'react'
 import { router } from 'expo-router'
 import { getApiError } from '../api/client'
 import { useAuth } from '../auth/AuthProvider'
-import { Body, Button, Field, Heading, Notice, Screen } from '../components/ui'
+import { Lock, Mail } from 'lucide-react-native'
+import AuthLayout from '../auth/AuthLayout'
+import { Button, Field, Notice } from '../components/ui'
 
-/** Dang nhap (frame 3.1). Dang nhap Google duoc luoc bo (review PR 68 lan 4) nen khong hien nut. */
+/**
+ * Dang nhap (muc 5.11, man chao rieng). Dang nhap Google duoc luoc bo (review PR 68 lan 4) nen khong
+ * hien nut.
+ */
 export default function LoginScreen() {
   const { login } = useAuth()
   const [email, setEmail] = useState('')
@@ -26,11 +31,13 @@ export default function LoginScreen() {
 
   const ready = email.trim().length > 3 && password.length > 0
   return (
-    <Screen title="VMarket">
-      <Heading>Mua gần, chọn đúng.</Heading>
-      <Body muted>Khám phá hàng hóa từ các gian hàng tại Đà Nẵng.</Body>
+    <AuthLayout
+      title="Mua gần, chọn đúng."
+      subtitle="Khám phá hàng hóa từ các gian hàng tại Đà Nẵng."
+    >
       <Field
         label="Email"
+        icon={Mail}
         placeholder="ban@example.com"
         value={email}
         onChangeText={setEmail}
@@ -42,6 +49,7 @@ export default function LoginScreen() {
       />
       <Field
         label="Mật khẩu"
+        icon={Lock}
         value={password}
         onChangeText={setPassword}
         secure
@@ -53,13 +61,20 @@ export default function LoginScreen() {
       {error && !Object.keys(error.fieldErrors || {}).length && (
         <Notice tone="danger">{error.message}</Notice>
       )}
-      <Button title="Đăng nhập" onPress={submit} loading={busy} disabled={!ready} />
       <Button
         title="Quên mật khẩu?"
-        variant="secondary"
+        variant="text"
+        size="sm"
+        style={{ alignSelf: 'flex-end', marginTop: -8 }}
         onPress={() => router.push('/forgot-password')}
       />
-      <Button title="Tạo tài khoản" variant="secondary" onPress={() => router.push('/register')} />
-    </Screen>
+      <Button title="Đăng nhập" size="lg" onPress={submit} loading={busy} disabled={!ready} />
+      <Button
+        title="Tạo tài khoản"
+        variant="secondary"
+        size="lg"
+        onPress={() => router.push('/register')}
+      />
+    </AuthLayout>
   )
 }

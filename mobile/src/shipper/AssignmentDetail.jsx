@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Alert, Linking, Text, View } from 'react-native'
+import { Alert, Linking, ScrollView, Text, View } from 'react-native'
 import * as Location from 'expo-location'
+import { Navigation, Phone } from 'lucide-react-native'
 import { getApiError } from '../api/client'
 import {
   confirmPickup,
@@ -14,7 +15,18 @@ import {
   updateAssignmentStatus,
 } from '../api/deliveryApi'
 import { lineName, useProductLookup } from '../buyer/catalog'
-import { Badge, Body, Button, Card, Heading, Label, Lines, Notice } from '../components/ui'
+import {
+  ActionBar,
+  Body,
+  Button,
+  Card,
+  Heading,
+  Label,
+  Lines,
+  Notice,
+  RouteTimeline,
+  StatusPill,
+} from '../components/ui'
 import {
   DELIVERY_STATUS_LABELS,
   directionsUrl,
@@ -23,7 +35,7 @@ import {
   MAX_ATTEMPTS,
   telUrl,
 } from '../deliveryStatus'
-import { makeStyles, spacing } from '../theme'
+import { makeStyles, radius, spacing, type } from '../theme'
 import { DeliverSheet, FailSheet } from './ActionSheet'
 import { openLocationSettings } from './TrackingBanner'
 
@@ -77,6 +89,8 @@ function Contact({ phone, address, location, onError }) {
         <Button
           title={`Gọi ${phone}`}
           variant="secondary"
+          size="sm"
+          icon={Phone}
           style={styles.flex}
           onPress={() => Linking.openURL(call).catch(() => onError('Không mở được cuộc gọi.'))}
         />
@@ -85,6 +99,8 @@ function Contact({ phone, address, location, onError }) {
         <Button
           title="Chỉ đường"
           variant="secondary"
+          size="sm"
+          icon={Navigation}
           style={styles.flex}
           onPress={() =>
             Linking.openURL(directions).catch(() => onError('Không mở được Google Maps.'))
@@ -95,16 +111,15 @@ function Contact({ phone, address, location, onError }) {
   )
 }
 
-/** Diem lay / tra hang tung shop: dia chi, hang can lay (ten + so luong), lien he, xac nhan. */
+/** Noi dung moc lay / tra hang tung shop: dia chi, hang can lay (ten + so luong), lien he, xac nhan. */
 function ShopStop({ assignment, shop, products, busy, onPickup, onReturn, onError }) {
   const returning = isReturnStatus(assignment.status)
   const items = shop.items || []
   const done = returning ? shop.returned_at : shop.picked_up_at
   return (
-    <Card title={`${returning ? 'Trả hàng' : 'Lấy hàng'} · ${shop.name || 'Gian hàng'}`}>
+    <>
       <Lines
         lines={[
-          shop.address || null,
           ...items.map((item) => lineName(products, item.productId, item.variantId)),
           items.length
             ? `Số lượng: ${items.reduce((sum, item) => sum + Number(item.quantity || 0), 0)}`
@@ -118,7 +133,7 @@ function ShopStop({ assignment, shop, products, busy, onPickup, onReturn, onErro
         onError={onError}
       />
       {done ? (
-        <Badge
+        <StatusPill
           label={`${returning ? 'Đã trả hàng' : 'Đã lấy hàng'} · ${displayDate(done)}`}
           tone="success"
         />
@@ -127,7 +142,7 @@ function ShopStop({ assignment, shop, products, busy, onPickup, onReturn, onErro
       ) : assignment.status === 'ASSIGNED' ? (
         <Button title="Đã lấy hàng ở shop này" disabled={busy} onPress={() => onPickup(shop)} />
       ) : null}
-    </Card>
+    </>
   )
 }
 
@@ -148,14 +163,20 @@ function RetryButton({ earliest, busy, onPress }) {
     .map((unit) => String(unit).padStart(2, '0'))
     .join(':')
   return (
-    <>
+    <View style={{ flex: 1, gap: spacing(2) }}>
       {waiting && (
         <Body muted>
           Có thể giao lại sau {timeLeft} · {displayDate(earliest)}
         </Body>
       )}
-      <Button title="Giao lại" disabled={waiting || busy} loading={busy} onPress={onPress} />
-    </>
+      <Button
+        title="Giao lại"
+        size="lg"
+        disabled={waiting || busy}
+        loading={busy}
+        onPress={onPress}
+      />
+    </View>
   )
 }
 
@@ -178,9 +199,10 @@ function stepHint(assignment) {
 
 /**
  * Chi tiet mot chuyen va cac thao tac cua shipper (UC-23): lay hang tung shop, bat dau giao, giao
- * thanh cong (xac nhan COD), giao that bai, giao lai, tra hang tung shop.
+ * thanh cong (xac nhan COD), giao that bai, giao lai, tra hang tung shop. Diem lay / giao ve theo
+ * "Tuyen giao"; hanh dong cua buoc hien tai nam trong ActionBar dinh day (muc 6.3).
  */
-export default function AssignmentDetail({ assignment, onChanged, onStale }) {
+export default function AssignmentDetail({ assignment, onChanged, onStale, header, children }) {
   const styles = useStyles()
   const [sheet, setSheet] = useState('')
   const [busy, setBusy] = useState(false)
@@ -264,28 +286,16 @@ export default function AssignmentDetail({ assignment, onChanged, onStale }) {
   const area = [assignment.ward, assignment.zone && `Khu ${assignment.zone}`]
     .filter(Boolean)
     .join(' · ')
-
-  return (
-    <View style={styles.stack}>
-      <Heading>{stepTitle(assignment)}</Heading>
-      <Label>{orderLine(assignment)}</Label>
-      <View style={styles.meta}>
-        <Badge
-          label={DELIVERY_STATUS_LABELS[assignment.status] || assignment.status}
-          tone={badgeTone(assignment.status)}
-        />
-        <Body muted>{[attempts, area].filter(Boolean).join(' · ')}</Body>
-        {assignment.assignedAt ? (
-          <Body muted>Phân công lúc {displayDate(assignment.assignedAt)}</Body>
-        ) : null}
-        {isTerminalStatus(assignment.status) && assignment.completedAt ? (
-          <Body muted>Kết thúc lúc {displayDate(assignment.completedAt)}</Body>
-        ) : null}
-      </View>
-
-      {(assignment.pickups || []).map((shop) => (
+  const shops = assignment.pickups || []
+  const moving = ['PICKED_UP', 'IN_TRANSIT'].includes(assignment.status)
+  const steps = [
+    ...shops.map((shop) => ({
+      key: shop.shop_id,
+      title: `${returning ? 'Trả hàng' : 'Lấy hàng'} · ${shop.name || 'Gian hàng'}`,
+      subtitle: shop.address || null,
+      state: (returning ? shop.returned_at : shop.picked_up_at) ? 'done' : 'current',
+      children: (
         <ShopStop
-          key={shop.shop_id}
           assignment={assignment}
           shop={shop}
           products={products}
@@ -294,71 +304,117 @@ export default function AssignmentDetail({ assignment, onChanged, onStale }) {
           onReturn={confirmReturned}
           onError={setError}
         />
-      ))}
-      {!assignment.pickups?.length && <Body muted>Chưa có thông tin điểm lấy hàng.</Body>}
+      ),
+    })),
+    ...(recipient
+      ? [
+          {
+            key: 'recipient',
+            title: `${assignment.status === 'ASSIGNED' ? 'Giao cho' : 'Điểm giao ·'} ${recipient.name || 'người nhận'}`,
+            subtitle: recipient.address || '—',
+            state: assignment.status === 'DELIVERED' ? 'done' : moving ? 'current' : 'todo',
+            children: (
+              <>
+                <Lines
+                  lines={[
+                    recipient.phone || null,
+                    recipient.note ? `Ghi chú: ${recipient.note}` : null,
+                  ]}
+                />
+                <Contact {...recipient} onError={setError} />
+              </>
+            ),
+          },
+        ]
+      : []),
+  ]
+  const actions = shipperActions(assignment)
 
-      {returning ? (
-        <Card title="Nhiệm vụ">
-          <Body>Hoàn hàng về gian hàng — không thu tiền người mua.</Body>
-        </Card>
-      ) : recipient ? (
-        <Card
-          title={`${assignment.status === 'ASSIGNED' ? 'Giao cho' : 'Điểm giao ·'} ${recipient.name || 'người nhận'}`}
-        >
-          <Lines
-            lines={[
-              recipient.address || '—',
-              recipient.phone || null,
-              recipient.note ? `Ghi chú: ${recipient.note}` : null,
-            ]}
+  return (
+    <View style={styles.screen}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        {header}
+        <View style={styles.meta}>
+          <Heading>{stepTitle(assignment)}</Heading>
+          <Label>{orderLine(assignment)}</Label>
+          <StatusPill
+            label={DELIVERY_STATUS_LABELS[assignment.status] || assignment.status}
+            tone={badgeTone(assignment.status)}
           />
-          <Contact {...recipient} onError={setError} />
-        </Card>
-      ) : null}
+          <Body muted>{[attempts, area].filter(Boolean).join(' · ')}</Body>
+          {assignment.assignedAt ? (
+            <Body muted>Phân công lúc {displayDate(assignment.assignedAt)}</Body>
+          ) : null}
+          {isTerminalStatus(assignment.status) && assignment.completedAt ? (
+            <Body muted>Kết thúc lúc {displayDate(assignment.completedAt)}</Body>
+          ) : null}
+        </View>
 
-      {!returning && (
-        <Card title={cod ? 'Cần thu COD' : 'Thu hộ'}>
-          <Text style={cod ? styles.cod : styles.body}>
-            {cod ? formatMoney(assignment.codAmount) : 'Đã thanh toán trước'}
-          </Text>
-        </Card>
-      )}
-
-      {assignment.failures?.some((entry) => entry.public_reason) && (
-        <Card title="Các lần giao thất bại">
-          <Lines
-            lines={assignment.failures
-              .filter((entry) => entry.public_reason)
-              .map(
-                (entry) =>
-                  `Lần ${entry.attempt} · ${entry.public_reason} · ${displayDate(entry.occurred_at)}`,
-              )}
-          />
-        </Card>
-      )}
-
-      {hint ? <Body>{hint}</Body> : null}
-      {error && !sheet ? <Notice tone="danger">{error}</Notice> : null}
-      {locationOff && <Button title="Bật định vị" onPress={openLocationSettings} />}
-      {shipperActions(assignment).map((action) =>
-        action.kind === 'retry' ? (
-          <RetryButton
-            key={assignment.earliestRetryAt || action.kind}
-            earliest={assignment.earliestRetryAt}
-            busy={busy}
-            onPress={() => onAction(action)}
-          />
+        {!returning && cod ? (
+          <View style={styles.codBox}>
+            <Text style={styles.codLabel}>Cần thu COD</Text>
+            <Text style={styles.cod}>{formatMoney(assignment.codAmount)}</Text>
+          </View>
+        ) : !returning ? (
+          <Card title="Thu hộ">
+            <Text style={styles.body}>Đã thanh toán trước</Text>
+          </Card>
         ) : (
-          <Button
-            key={action.label}
-            title={action.label}
-            variant={action.danger ? 'secondary' : 'primary'}
-            loading={busy && !sheet}
-            disabled={busy}
-            onPress={() => onAction(action)}
-          />
-        ),
-      )}
+          <Card title="Nhiệm vụ">
+            <Body>Hoàn hàng về gian hàng — không thu tiền người mua.</Body>
+          </Card>
+        )}
+
+        {steps.length ? (
+          <Card>
+            <RouteTimeline steps={steps} />
+          </Card>
+        ) : null}
+        {!shops.length && <Body muted>Chưa có thông tin điểm lấy hàng.</Body>}
+
+        {assignment.failures?.some((entry) => entry.public_reason) && (
+          <Card title="Các lần giao thất bại">
+            <Lines
+              lines={assignment.failures
+                .filter((entry) => entry.public_reason)
+                .map(
+                  (entry) =>
+                    `Lần ${entry.attempt} · ${entry.public_reason} · ${displayDate(entry.occurred_at)}`,
+                )}
+            />
+          </Card>
+        )}
+
+        {hint ? <Body muted>{hint}</Body> : null}
+        {error && !sheet ? <Notice tone="danger">{error}</Notice> : null}
+        {locationOff && <Button title="Bật định vị" onPress={openLocationSettings} />}
+        {children}
+      </ScrollView>
+      {actions.length ? (
+        <ActionBar>
+          {actions.map((action) =>
+            action.kind === 'retry' ? (
+              <RetryButton
+                key={assignment.earliestRetryAt || action.kind}
+                earliest={assignment.earliestRetryAt}
+                busy={busy}
+                onPress={() => onAction(action)}
+              />
+            ) : (
+              <Button
+                key={action.label}
+                title={action.label}
+                size="lg"
+                variant={action.danger ? 'secondary' : 'primary'}
+                style={action.danger ? undefined : styles.flex}
+                loading={busy && !sheet && !action.danger}
+                disabled={busy}
+                onPress={() => onAction(action)}
+              />
+            ),
+          )}
+        </ActionBar>
+      ) : null}
       {sheet === 'deliver' && (
         <DeliverSheet
           assignment={assignment}
@@ -382,10 +438,18 @@ export default function AssignmentDetail({ assignment, onChanged, onStale }) {
 }
 
 const useStyles = makeStyles((colors) => ({
-  stack: { gap: spacing(3) },
-  meta: { gap: spacing(1) },
-  row: { flexDirection: 'row', gap: spacing(2) },
+  screen: { flex: 1 },
+  content: { padding: spacing(4), gap: spacing(3), paddingBottom: spacing(8) },
+  meta: { gap: spacing(1.5) },
+  row: { flexDirection: 'row', gap: spacing(2), flexWrap: 'wrap' },
   flex: { flex: 1 },
-  body: { color: colors.text, fontSize: 14 },
-  cod: { color: colors.primaryText, fontSize: 20, fontWeight: '600' },
+  body: { ...type.body, color: colors.text },
+  codBox: {
+    padding: spacing(4),
+    borderRadius: radius.md,
+    backgroundColor: colors.warningSoft,
+    gap: spacing(1),
+  },
+  codLabel: { ...type.label, color: colors.warning },
+  cod: { ...type.headline, color: colors.text, fontVariant: ['tabular-nums'] },
 }))
