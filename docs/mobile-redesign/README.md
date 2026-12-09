@@ -8,7 +8,7 @@
 > **Cập nhật 09/12/2026** sau khi pull `dev` (tới merge PR #75, 05/12): xem mục 0.
 >
 > **Bộ thiết kế đầy đủ:** [`mockup.html`](mockup.html) (mở bằng trình duyệt, cần `frontend/node_modules`
-> để nạp font). Gồm hệ thống thiết kế (màu sáng/tối, chữ, thành phần, lưới) và **60 màn** 360 × 760:
+> để nạp font). Gồm hệ thống thiết kế (màu sáng/tối, chữ, thành phần, lưới) và **62 màn** 360 × 760:
 >
 > | Nhóm | Màn | Phủ SRS |
 > |---|---|---|
@@ -18,8 +18,8 @@
 > | Đơn & theo dõi | 27–34: danh sách đơn (2), chi tiết, huỷ đơn, theo dõi bản đồ, giao chưa thành công, đánh giá, trả hàng | UC-07/08/22/24, FR-ORD-02/03/06, FR-REV-01, FR-SHIP-05/06 |
 > | Tài khoản & thông báo | 35–41: tài khoản, hồ sơ, đổi mật khẩu, sổ địa chỉ, thêm địa chỉ, thông báo, cài đặt thông báo | FR-USER-01..03, FR-NOTI-01/03 |
 > | Trợ lý AI | 42–43: hỏi đơn + gợi ý SP, huỷ đơn có xác nhận (không có phiếu hỗ trợ trên mobile) | UC-09, FR-BOT-01..04 |
-> | Shipper | 44–54: ngoài ca, trong ca, lấy hàng nhiều shop, đang giao, xác nhận COD, giao thất bại, chờ giao lại, hoàn hàng, lịch sử, tài khoản, mất GPS | UC-23, FR-SHIP-03/04/06/09 |
-> | Trạng thái | 55–60: màn hiện tại (so sánh), skeleton, lỗi mạng, chế độ tối (trang chủ, giỏ, shipper) | NFR-USA-03, §7 |
+> | Shipper | 44–56: ngoài ca, trong ca, chờ nhận (mời nhận đơn), chi tiết chuyến chờ nhận, lấy hàng nhiều shop, đang giao, xác nhận COD, giao thất bại, chờ giao lại, hoàn hàng, lịch sử, tài khoản, mất GPS | UC-23, FR-SHIP-03/04/06/09 |
+> | Trạng thái | 57–62: màn hiện tại (so sánh), skeleton, lỗi mạng, chế độ tối (trang chủ, giỏ, shipper) | NFR-USA-03, §7 |
 >
 > Mockup đã rà lại theo backend ngày 09/12 (mục 0.1): chỉ giữ thứ backend `dev` có API. Mã sinh mockup: `temp/mobile-redesign/build_mockup.py` (local, không commit).
 
@@ -65,7 +65,7 @@ Nguyên tắc: mockup chỉ vẽ thứ backend `dev` đã có API; app chỉ là
 |---|---|---|
 | 41 Cài đặt thông báo | Nhóm "Khuyến mãi", "Trả hàng"; banner thông báo đẩy | `NotificationCategory` chỉ có ORDER, PAYMENT, SHOP, SUPPORT, mỗi nhóm bật/tắt email + push. Mobile chưa đăng ký thiết bị FCM (`POST /api/notifications/devices`) nên chỉ hiện công tắc email |
 | 35, 40, 43 | Phiếu hỗ trợ (mục tài khoản, thông báo mẫu, nút "Tạo phiếu hỗ trợ") | Theo yêu cầu: mobile không làm phiếu hỗ trợ |
-| 53, 54 | "Tối ưu pin" | Theo yêu cầu; hướng dẫn chạy nền chỉ còn bật tự khởi động và để app mở |
+| 55, 56 | "Tối ưu pin" | Theo yêu cầu; hướng dẫn chạy nền chỉ còn bật tự khởi động và để app mở |
 | 36 | "Liên hệ hỗ trợ để đổi email" | `UpdateProfileRequest` không có email, auth-service không có API đổi email → ô email chỉ đọc |
 | 02, 04, 37 | Thanh "độ mạnh mật khẩu" | Thay bằng checklist 4 điều kiện đúng regex backend (`8–32`, chữ hoa, số, ký tự đặc biệt), giống `PasswordChecklist` của web |
 | 07 | "Gian hàng gần bạn", "Bán chạy ở Hải Châu" | Không có API liệt kê gian hàng; `GET /api/products` không lọc theo khu vực → chỉ "Bán chạy" |
@@ -76,8 +76,8 @@ Nguyên tắc: mockup chỉ vẽ thứ backend `dev` đã có API; app chỉ là
 | 27, 31 | Tên shipper trong danh sách đơn, "1,8 km · 6′", "dự kiến 14:50" | Danh sách đơn không kèm giao hàng; `/orders/{id}/route` chỉ trả các điểm vị trí, không tính km/ETA |
 | 29 | "Liên hệ shop" | Không có SĐT công khai của gian hàng |
 | 45 | "Đã giao 7 đơn", "COD đang giữ" | `GET /shipper/shift` chỉ trả `unpickedTrips`, `activeTrips` |
-| 44, 53 | Khu phụ trách của shipper | Shipper không đọc được khu của mình qua API |
-| 35, 53 | "Giao diện", "Hướng dẫn giao hàng" | Không cần backend nhưng app chưa có, bỏ để không phải làm thêm |
+| 44, 55 | Khu phụ trách của shipper | Shipper không đọc được khu của mình qua API |
+| 35, 55 | "Giao diện", "Hướng dẫn giao hàng" | Không cần backend nhưng app chưa có, bỏ để không phải làm thêm |
 
 **Backend có, app đã làm (đợt 3):**
 
@@ -94,10 +94,17 @@ Nguyên tắc: mockup chỉ vẽ thứ backend `dev` đã có API; app chỉ là
 | 28 | "Đã nhận hàng" (DELIVERED → COMPLETED) | `POST /api/orders/{id}/complete` |
 | 36 | Đổi ảnh đại diện | `POST /api/users/me/avatar` rồi `PUT /api/users/me` |
 | 42, 43 | Trợ lý VMarket: thẻ sản phẩm + thêm giỏ, nút hành động (huỷ đơn có xác nhận), 👍/👎, gợi ý hỏi tiếp, lịch sử hội thoại; bỏ qua `open_tickets` | `/api/ai/chat/messages`, `/conversations`, `/messages/{id}/feedback` |
-| 53 | Đổi mật khẩu cho shipper | `PUT /api/users/me/password` |
+| 55 | Đổi mật khẩu cho shipper | `PUT /api/users/me/password` |
 
 Ảnh dùng `expo-image-picker` (thêm vào `package.json` + plugin quyền trong `app.json`): **phải build lại APK**
 vì là module native.
+
+**Đợt 4 (đổi nghiệp vụ, có sửa backend `delivery-service`):**
+
+| Màn | Thay đổi | API |
+|---|---|---|
+| 46, 47 | Shipper nhận hoặc từ chối đơn thay vì bị gán thẳng. Hệ thống vẫn chọn shipper trong ca, cùng khu, ít việc nhất nhưng chỉ gửi **lời mời**; đơn nằm ở mục "Chờ bạn nhận" với đếm ngược. Nhận thì thành chuyến (mới được lấy hàng); từ chối hoặc quá 5 phút thì mời shipper kế tiếp, không mời lại người đã từ chối; hết người thì báo admin như cũ. Người mua chỉ thấy shipper sau khi nhận. Web shipper có cùng nút | `POST /api/delivery/shipper/assignments/{id}/accept`, `/decline`; `scope=active` trả thêm `accepted`, `offerExpiresAt` |
+| 54 | Lọc lịch sử: Tất cả · Đã giao · Chờ shop nhận lại · Đã hoàn về shop | `GET /api/delivery/shipper/assignments?scope=finished&status=DELIVERED\|RETURN_DROPPED_OFF\|RETURNED` |
 
 **Đợt 2:** cài đặt thông báo (email theo nhóm), checklist mật khẩu (đổi mật khẩu, đăng ký, đặt lại),
 bỏ dòng đổi email, bỏ "tối ưu pin" trong hướng dẫn shipper.
@@ -461,7 +468,12 @@ vị trí chuyển vào *Tài khoản › Vị trí & chạy nền*.
 │ ● Đang trong ca từ 07:30 · 3 đơn đã giao  │
 │ COD đang giữ 1.250.000đ      [Kết thúc ca]│   ← tổng kết ca (bug 13)
 └───────────────────────────────────────────┘
- (Tất cả 6) (Chờ lấy 2) (Đang giao 3) (Giao lại 1) (Hoàn hàng 0)   ← bug 11
+ Chờ bạn nhận · 2 đơn                         ← lời mời, đếm ngược 5 phút
+┌ #M5N6 · Còn 04:12                 COD 180k ┐
+│ ● Bánh khô mè Cẩm Lệ ─ ○ Ngô Thị Hoa        │
+│                  [Từ chối]  [Nhận đơn]      │
+└──────────────────────────────────────────────┘
+ (Tất cả 6) (Chờ lấy 2) (Đang giao 3) (Giao lại 1) (Hoàn hàng 0)   ← bug 11, chỉ chuyến đã nhận
 ┌ #A1B2 · Đang giao                 COD 255k ┐
 │ ● Bà Hường ─ ● Mỹ An ─ ◉ Nguyễn Văn A       │  ← Tuyến giao thu gọn
 │   12 Lê Duẩn, Hải Châu 1                     │
@@ -480,7 +492,7 @@ Danh sách tự làm mới 30s khi đang trong ca và khi nhận push "đơn m�
   dùng BottomSheet chung (thay `ActionSheet` riêng).
 
 ### 6.4 Lịch sử
-Nhóm theo ngày ("Hôm nay · 5 đơn · COD 1.250.000đ"), mỗi hàng: mã, khu, StatusPill, giờ.
+Chip lọc trạng thái kết thúc (Tất cả · Đã giao · Chờ shop nhận lại · Đã hoàn về shop), lọc ở server. Nhóm theo ngày ("Hôm nay · 5 đơn · COD 1.250.000đ"), mỗi hàng: mã, khu, StatusPill, giờ.
 
 ---
 
