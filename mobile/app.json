@@ -74,6 +74,7 @@
         }
       ],
       "./plugins/with-day-night-android-theme",
+      "./plugins/with-cleartext-for-http-api",
       [
         "expo-location",
         {
