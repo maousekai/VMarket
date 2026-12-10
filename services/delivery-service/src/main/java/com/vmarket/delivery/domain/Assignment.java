@@ -35,8 +35,16 @@ public class Assignment {
     private Instant offeredAt;
     private Instant acceptedAt;
 
+    /**
+     * Shipper da nhan chuyen. Ca hai moc deu NULL = gan truoc khi co buoc nhan don (instance cu gan
+     * trong luc trien khai V10): theo quy uoc cua V10, coi nhu da nhan.
+     */
+    public boolean accepted() {
+        return acceptedAt != null || offeredAt == null;
+    }
+
     /** Da co shipper nhung shipper chua bam Nhan don. */
     public boolean pendingOffer() {
-        return status == DeliveryStatus.ASSIGNED && shipperId != null && acceptedAt == null;
+        return status == DeliveryStatus.ASSIGNED && shipperId != null && !accepted();
     }
 }

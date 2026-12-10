@@ -2306,6 +2306,22 @@ class DeliveryApiTest {
     }
 
     @Test
+    void tripAssignedByAnOldInstanceDuringV10RolloutCountsAsAccepted() throws Exception {
+        insertBackup(false);
+        String id = handoff();
+        // Instance chua co V10 gan shipper sau khi backfill chay: ca hai moc deu NULL.
+        jdbc.update(
+                "update delivery_assignments set offered_at=null, accepted_at=null where id=?", id);
+        assertThat(deliveryService.expireOffers()).isZero();
+        call(get("/api/delivery/shipper/assignments?scope=active"), SHIPPER, "SHIPPER", null)
+                .andExpect(jsonPath("$[0].accepted").value(true))
+                .andExpect(jsonPath("$[0].offerExpiresAt").value(nullValue()));
+        accept(id, SHIPPER).andExpect(status().isOk());
+        state(id, "PICKED_UP");
+        assertThat(repo.find(id, false).getStatus()).isEqualTo(DeliveryStatus.PICKED_UP);
+    }
+
+    @Test
     void finishedTripsCanBeFilteredByEndStatus() throws Exception {
         String id = handoff();
         inTransit(id);

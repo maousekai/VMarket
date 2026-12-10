@@ -698,7 +698,7 @@ order by s.id limit ? offset ?
     // ---------------------------------------------------------------- offer (nhan / tu choi)
 
     public Instant offerExpiresAt(Assignment a) {
-        return a.pendingOffer() && a.getOfferedAt() != null
+        return a.pendingOffer()
                 ? a.getOfferedAt().plus(properties.getOfferTimeout())
                 : null;
     }
@@ -710,7 +710,7 @@ order by s.id limit ? offset ?
                         ignored -> {
                             Assignment a = repo.find(id, true);
                             requireShipper(a, actor);
-                            if (a.getAcceptedAt() != null) return a;
+                            if (a.accepted()) return a;
                             if (!a.pendingOffer())
                                 throw ApiException.conflict(
                                         "OFFER_NOT_PENDING", "Đơn không còn chờ bạn nhận");
@@ -1007,7 +1007,7 @@ order by s.id limit ? offset ?
                                 throw ApiException.conflict(
                                         "INVALID_TRANSITION", "Chuyến chưa ở bước lấy hàng");
                             }
-                            if (a.getAcceptedAt() == null)
+                            if (!a.accepted())
                                 throw ApiException.conflict(
                                         "OFFER_NOT_ACCEPTED", "Hãy nhận đơn trước khi lấy hàng");
                             fence(a, expectedVersion);
