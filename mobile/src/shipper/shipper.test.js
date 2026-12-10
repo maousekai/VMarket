@@ -7,7 +7,7 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake'
 import { router } from 'expo-router'
 import { resetCatalogLookup } from '../buyer/catalog'
 import AssignmentDetailScreen from './AssignmentDetailScreen'
-import AssignmentsListScreen from './AssignmentsListScreen'
+import AssignmentsListScreen, { OFFER_POLL_MS } from './AssignmentsListScreen'
 import HistoryScreen from './HistoryScreen'
 import { resetThrottleForTests } from './locationTracking'
 import { GPS_STALL_MS, ShipperProvider } from './ShipperProvider'
@@ -344,6 +344,25 @@ describe('GPS sharing', () => {
     expect(deactivateKeepAwake).toHaveBeenCalledWith('vmarket-shipper-trip')
   })
 
+  it('drops the step filter once its bar is hidden so the last trip stays visible', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] })
+    try {
+      const waiting = trip({ id: 'a2', orderId: '01JORDER0000000000000ABCD2' })
+      listMyAssignments.mockResolvedValue([trip({ status: 'IN_TRANSIT' }), waiting])
+      await renderList()
+      await fireEvent.press(await screen.findByLabelText(/^Đang giao/))
+      expect(screen.queryByText('#000ABCD2')).toBeNull()
+      // Chuyen dang giao vua hoan tat: chi con chuyen cho lay, thanh loc bi an.
+      listMyAssignments.mockResolvedValue([waiting])
+      await act(async () => {
+        jest.advanceTimersByTime(OFFER_POLL_MS)
+      })
+      expect(await screen.findByText('#000ABCD2')).toBeTruthy()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
   it('does not keep the screen awake before pickup', async () => {
     listMyAssignments.mockResolvedValue([trip({ status: 'ASSIGNED' })])
     await renderList()
@@ -476,6 +495,23 @@ describe('delivery offers', () => {
     expect(screen.getByText(/để nhận đơn\. Hết giờ/)).toBeTruthy()
     expect(screen.queryByText('Đã lấy hàng ở shop này')).toBeNull()
     expect(screen.getByText('Nhận đơn')).toBeTruthy()
+  })
+
+  it('shows an offer assigned while the list screen stays open', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] })
+    try {
+      listMyAssignments.mockResolvedValue([])
+      await renderList()
+      expect(await screen.findByText('Chưa có chuyến nào cần giao')).toBeTruthy()
+      listMyAssignments.mockResolvedValue([offer()])
+      await act(async () => {
+        jest.advanceTimersByTime(OFFER_POLL_MS)
+      })
+      expect(await screen.findByText('Chờ bạn nhận')).toBeTruthy()
+      expect(listMyAssignments).toHaveBeenCalledTimes(2)
+    } finally {
+      jest.useRealTimers()
+    }
   })
 
   it('disables accepting once the offer has expired', async () => {

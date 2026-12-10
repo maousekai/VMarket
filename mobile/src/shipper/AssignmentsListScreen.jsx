@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Linking, Pressable, Text, View } from 'react-native'
-import { router } from 'expo-router'
+import { router, useFocusEffect } from 'expo-router'
 import { Phone, Truck, WifiOff } from 'lucide-react-native'
 import { formatMoney, isPendingOffer, shortOrderId } from '../api/deliveryApi'
 import {
@@ -23,6 +23,9 @@ import ShiftBar from './ShiftBar'
 import ShipperActions from './ShipperBar'
 import { useShipper } from './ShipperProvider'
 import TrackingBanner from './TrackingBanner'
+
+/** Man Don giao dang mo thi tai lai theo chu ky nay de loi moi moi (han 5 phut) hien kip. */
+export const OFFER_POLL_MS = 15_000
 
 /** Loc chuyen theo buoc (muc 6.2). */
 const FILTERS = [
@@ -204,6 +207,13 @@ export default function AssignmentsListScreen() {
     return () => clearTimeout(timer)
   }, [expired, load, revision])
 
+  useFocusEffect(
+    useCallback(() => {
+      const timer = setInterval(() => load({ quiet: true }), OFFER_POLL_MS)
+      return () => clearInterval(timer)
+    }, [load]),
+  )
+
   async function refresh() {
     setRefreshing(true)
     await load()
@@ -217,7 +227,10 @@ export default function AssignmentsListScreen() {
       ? items.filter((assignment) => item.statuses.includes(assignment.status)).length
       : items.length,
   }))
-  const statuses = FILTERS.find((item) => item.key === filter)?.statuses
+  // Thanh loc bi an khi con <= 1 chuyen: khi do bo loc cu khong duoc giau chuyen con lai.
+  const showTabs = items.length > 1
+  const activeFilter = showTabs ? filter : 'all'
+  const statuses = FILTERS.find((item) => item.key === activeFilter)?.statuses
   const visible = statuses ? items.filter((item) => statuses.includes(item.status)) : items
 
   return (
@@ -230,9 +243,9 @@ export default function AssignmentsListScreen() {
     >
       <ShiftBar revision={revision} onChanged={load} />
       <TrackingBanner tracking={tracking} />
-      {items.length > 1 ? (
+      {showTabs ? (
         <View style={styles.tabs}>
-          <SegmentedTabs items={tabs} value={filter} onChange={setFilter} />
+          <SegmentedTabs items={tabs} value={activeFilter} onChange={setFilter} />
         </View>
       ) : null}
       {status === 'loading' && <Loading />}
