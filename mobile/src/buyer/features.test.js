@@ -1,5 +1,5 @@
 import { Alert } from 'react-native'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native'
 import { sendChatMessage } from '../api/assistantApi'
 import {
   completeOrder,
@@ -125,19 +125,23 @@ describe('write review', () => {
 })
 
 describe('return request', () => {
-  it('sends the chosen items, quantities and reason', async () => {
+  it('returns the whole order with every line at its bought quantity', async () => {
     getOrder.mockResolvedValue(delivered)
     createReturn.mockResolvedValue({})
     await render(<ReturnRequestScreen orderId={delivered.id} />)
     await screen.findByText('Hoàn dự kiến')
-    await fireEvent.press(screen.getAllByLabelText(/^Giảm số lượng/)[1])
+    expect(screen.queryByLabelText(/^Giảm số lượng/)).toBeNull()
+    expect(screen.getByText('190.000đ')).toBeTruthy()
     await fireEvent.press(screen.getByRole('radio', { name: 'Thiếu hàng / thiếu phụ kiện' }))
     await fireEvent.press(screen.getByRole('button', { name: 'Gửi yêu cầu' }))
     await waitFor(() =>
       expect(createReturn).toHaveBeenCalledWith(delivered.id, {
         reason: 'Thiếu hàng / thiếu phụ kiện',
         evidenceUrls: [],
-        items: [{ orderItemId: 'i1', productId: 'p1', variantId: null, quantity: 2 }],
+        items: [
+          { orderItemId: 'i1', productId: 'p1', variantId: null, quantity: 2 },
+          { orderItemId: 'i2', productId: 'p2', variantId: null, quantity: 1 },
+        ],
       }),
     )
   })
@@ -150,6 +154,29 @@ describe('assistant', () => {
       params: { id: 'o1' },
     })
     expect(actionRoute({ type: 'open_tickets' })).toBeNull()
+  })
+
+  it('drops a late reply once the user has started a new conversation', async () => {
+    let answer
+    sendChatMessage.mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+    await render(<AssistantScreen />)
+    await fireEvent.changeText(screen.getByLabelText('Tin nhắn cho trợ lý'), 'Đơn của tôi đâu?')
+    // Khong await: lan bam Gui con cho tra loi trong luc nguoi dung mo hoi thoai moi.
+    const sending = fireEvent.press(screen.getByRole('button', { name: 'Gửi' }))
+    await waitFor(() => expect(sendChatMessage).toHaveBeenCalled())
+    await fireEvent.press(screen.getByLabelText('Hội thoại mới'))
+    await act(async () => {
+      answer({ conversationId: 'c-old', messageId: 'm1', reply: 'Trả lời muộn', actions: [] })
+      await sending
+    })
+    expect(screen.queryByText('Trả lời muộn')).toBeNull()
+    sendChatMessage.mockResolvedValue({ conversationId: 'c-new', reply: 'Xin chào', actions: [] })
+    await fireEvent.changeText(screen.getByLabelText('Tin nhắn cho trợ lý'), 'Chào')
+    await fireEvent.press(screen.getByRole('button', { name: 'Gửi' }))
+    expect(await screen.findByText('Xin chào')).toBeTruthy()
+    expect(sendChatMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ message: 'Chào', conversationId: null }),
+    )
   })
 
   it('shows the reply with its action buttons', async () => {

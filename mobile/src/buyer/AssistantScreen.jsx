@@ -260,15 +260,20 @@ export default function AssistantScreen() {
   const [sending, setSending] = useState(false)
   const [failed, setFailed] = useState(null)
   const [history, setHistory] = useState(null)
+  // Tang moi lan doi hoi thoai (mo lich su / hoi thoai moi): ket qua cua request cu bi bo qua.
+  const session = useRef(0)
 
   const open = useCallback(async (id) => {
+    const current = ++session.current
     setLoading(true)
     setFailed(null)
     try {
       const page = await listConversationMessages(id)
+      if (current !== session.current) return
       setConversationId(id)
       setMessages((page.messages || []).map(fromServer))
     } catch (failure) {
+      if (current !== session.current) return
       // Hoi thoai khong con: bat dau hoi thoai moi.
       if (getApiError(failure).status !== 404) setFailed({ message: getApiError(failure).message })
       setConversationId(null)
@@ -293,9 +298,11 @@ export default function AssistantScreen() {
     setFailed(null)
     setInput('')
     const pendingId = `local-${Date.now()}`
+    const turn = session.current
     setMessages((current) => [...current, { id: pendingId, role: 'user', content: message }])
     try {
       const reply = await sendChatMessage({ message, conversationId })
+      if (turn !== session.current) return
       if (reply.conversationId) setConversationId(reply.conversationId)
       setMessages((current) => [
         ...current,
@@ -310,6 +317,7 @@ export default function AssistantScreen() {
         },
       ])
     } catch (failure) {
+      if (turn !== session.current) return
       const problem = getApiError(failure)
       if (problem.code === 'CONVERSATION_NOT_FOUND') setConversationId(null)
       setMessages((current) => current.filter((item) => item.id !== pendingId))
@@ -333,6 +341,7 @@ export default function AssistantScreen() {
   }
 
   function startNew() {
+    session.current += 1
     setConversationId(null)
     setMessages([])
     setFailed(null)

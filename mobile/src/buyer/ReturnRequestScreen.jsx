@@ -11,7 +11,6 @@ import {
   Label,
   Loading,
   Notice,
-  QuantityStepper,
   Screen,
   Thumb,
 } from '../components/ui'
@@ -38,14 +37,14 @@ const REASON_MAX = 500
 const dayMonth = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit' })
 
 /**
- * Yeu cau tra hang (FR-ORD-06): chon mon + so luong tra, ly do, toi da 5 anh minh chung. Trong 7
- * ngay ke tu khi giao; gian hang phan hoi trong 48 gio.
+ * Yeu cau tra hang (FR-ORD-06): tra ca don (API bat buoc du moi dong, du so luong:
+ * WHOLE_ORDER_RETURN_REQUIRED), ly do, toi da 5 anh minh chung. Trong 7 ngay ke tu khi giao; gian
+ * hang phan hoi trong 48 gio.
  */
 export default function ReturnRequestScreen({ orderId }) {
   const styles = useStyles()
   const [order, setOrder] = useState(null)
   const [loadError, setLoadError] = useState('')
-  const [quantities, setQuantities] = useState({})
   const [reason, setReason] = useState(REASONS[0])
   const [other, setOther] = useState('')
   const [evidence, setEvidence] = useState([])
@@ -57,18 +56,11 @@ export default function ReturnRequestScreen({ orderId }) {
 
   useEffect(() => {
     getOrder(orderId)
-      .then((loaded) => {
-        setOrder(loaded)
-        setQuantities(Object.fromEntries((loaded.items || []).map((i) => [i.id, i.quantity])))
-      })
+      .then(setOrder)
       .catch((failure) => setLoadError(getApiError(failure).message))
   }, [orderId])
 
-  const chosen = items.filter((item) => quantities[item.id] > 0)
-  const refund = chosen.reduce(
-    (sum, item) => sum + Number(item.unitPrice || 0) * quantities[item.id],
-    0,
-  )
+  const refund = items.reduce((sum, item) => sum + Number(item.unitPrice || 0) * item.quantity, 0)
   const finalReason = reason === OTHER ? other.trim() : reason
   const deadline = returnDeadline(order)
 
@@ -79,11 +71,11 @@ export default function ReturnRequestScreen({ orderId }) {
       await createReturn(orderId, {
         reason: finalReason,
         evidenceUrls: evidence,
-        items: chosen.map((item) => ({
+        items: items.map((item) => ({
           orderItemId: item.id,
           productId: item.productId,
           variantId: item.variantId || null,
-          quantity: quantities[item.id],
+          quantity: item.quantity,
         })),
       })
       goBack(`/orders/${orderId}`)
@@ -106,7 +98,7 @@ export default function ReturnRequestScreen({ orderId }) {
               title="Gửi yêu cầu"
               size="lg"
               loading={sending}
-              disabled={!chosen.length || !finalReason || uploading || sending}
+              disabled={!items.length || !finalReason || uploading || sending}
               onPress={submit}
             />
           </ActionBar>
@@ -118,7 +110,7 @@ export default function ReturnRequestScreen({ orderId }) {
       {order ? (
         <>
           <Notice>
-            {`${deadline ? `Hạn chót ${dayMonth.format(deadline)}. ` : ''}Gian hàng phản hồi trong 48 giờ, quá hạn sẽ chuyển Admin xử lý.`}
+            {`Trả cả đơn${deadline ? `, hạn chót ${dayMonth.format(deadline)}` : ''}. Gian hàng phản hồi trong 48 giờ, quá hạn sẽ chuyển Admin xử lý.`}
           </Notice>
           <Label>Sản phẩm trả</Label>
           {items.map((item) => (
@@ -128,20 +120,10 @@ export default function ReturnRequestScreen({ orderId }) {
                 <Text style={styles.name} numberOfLines={2}>
                   {lineName(products, item.productId, item.variantId)}
                 </Text>
-                <Text style={styles.meta}>{`Đã mua ${item.quantity}`}</Text>
+                <Text style={styles.meta}>
+                  {`${formatPrice(item.unitPrice)} × ${item.quantity}`}
+                </Text>
               </View>
-              <QuantityStepper
-                value={quantities[item.id] || 0}
-                min={0}
-                max={item.quantity}
-                label={lineName(products, item.productId, item.variantId)}
-                onChange={(value) =>
-                  setQuantities((current) => ({
-                    ...current,
-                    [item.id]: Math.max(0, Math.min(item.quantity, value)),
-                  }))
-                }
-              />
             </View>
           ))}
           <Label>Lý do</Label>
