@@ -15,6 +15,7 @@ import {
   isTerminalStatus,
   listMyAssignments,
   retryAssignment,
+  serverNow,
   shipperActions,
   startShift,
   updateAssignmentStatus,
@@ -46,10 +47,11 @@ const isShipperFinished = (status) => isTerminalStatus(status) || status === 'RE
 const AUTO_REFRESH_MS = 30_000
 const groupThousands = (digits) => (digits ? Number(digits).toLocaleString('vi-VN') : '')
 
+// Theo gio server (header Date): han loi moi / gio giao lai do server tinh, dong ho may co the lech.
 function useMinuteClock() {
-  const [now, setNow] = useState(() => Date.now())
+  const [now, setNow] = useState(serverNow)
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30_000)
+    const timer = setInterval(() => setNow(serverNow()), 30_000)
     return () => clearInterval(timer)
   }, [])
   return now

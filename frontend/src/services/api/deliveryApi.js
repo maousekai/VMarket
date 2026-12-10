@@ -144,7 +144,9 @@ export const adminRetryAssignment = async (assignmentId, expectedVersion) =>
  * version, recipient, pickups[], failures[], earliestRetryAt, zone, ward, codAmount, ...}.
  */
 export const listMyAssignments = async ({ scope = 'active', page = 0, size = 20 } = {}) =>
-  (await apiClient.get('/api/delivery/shipper/assignments', { params: { scope, page, size } })).data
+  recordServerClock(
+    await apiClient.get('/api/delivery/shipper/assignments', { params: { scope, page, size } }),
+  ).data
 
 /** Loi moi giao don: he thong da chon shipper nhung shipper chua bam Nhan don (het han sau 5 phut). */
 export const isPendingOffer = (assignment) =>

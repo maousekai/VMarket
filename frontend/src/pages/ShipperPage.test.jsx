@@ -13,6 +13,7 @@ import {
   listMyAssignments,
   retryAssignment,
   sendLocations,
+  serverNow,
   updateAssignmentStatus,
 } from '../services/api/deliveryApi'
 
@@ -26,6 +27,7 @@ vi.mock('../services/api/deliveryApi', async (importOriginal) => ({
   confirmPickup: vi.fn(),
   confirmReturn: vi.fn(),
   sendLocations: vi.fn(),
+  serverNow: vi.fn(() => Date.now()),
   getShift: vi.fn(),
   startShift: vi.fn(),
   endShift: vi.fn(),
@@ -191,6 +193,20 @@ describe('ShipperPage', () => {
     fireEvent.click(item.getByRole('button', { name: 'Nhận đơn' }))
     await waitFor(() => expect(acceptAssignment).toHaveBeenCalledWith('a1', 3))
     expect(await item.findAllByRole('button', { name: 'Đã lấy hàng ở shop này' })).toHaveLength(2)
+  })
+
+  it('keeps the offer open by server time when the browser clock runs fast', async () => {
+    // Trinh duyet nhanh 6 phut; server con 5 phut cho loi moi.
+    const server = Date.now() - 6 * 60_000
+    serverNow.mockReturnValue(server)
+    try {
+      active({ accepted: false, offerExpiresAt: new Date(server + 5 * 60_000).toISOString() })
+      render(<ShipperPage />)
+      const item = within(await card())
+      expect(item.getByRole('button', { name: 'Nhận đơn' }).disabled).toBe(false)
+    } finally {
+      serverNow.mockImplementation(() => Date.now())
+    }
   })
 
   it('asks before declining an offer and reloads the list', async () => {
