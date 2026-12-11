@@ -1,5 +1,5 @@
 {
-  "$comment": "Du lieu demo VMarket Da Nang. Gia la so nguyen VND. Phan tu thu 3 cua moi san pham (va 'cover' cua gian hang) la tu khoa tim anh tren Wikimedia Commons; anh chon co dinh trong images.lock.json, seed.mjs tai ve va upload len MinIO qua API seller.",
+  "$comment": "Du lieu demo VMarket Da Nang. Gia la so nguyen VND. San pham: [ten, gia, tu khoa anh, bo phan loai, trang thai?] voi trang thai: active (mac dinh) | draft | hidden | removed (admin go = bi tu choi) | resubmitted (bi go roi gui duyet lai = cho duyet) | deleted | soldout. Gian hang status: ACTIVE | PENDING | REJECTED | RESUBMITTED (bi tu choi roi gui lai) | SUSPENDED. Tu khoa anh (va 'cover') tra trong images.lock.json. removedCategory: danh muc an uong da bo, seed.mjs go no khoi DB cu.",
   "categories": [
     { "key": "fashion", "name": "Thời trang", "sortOrder": 1 },
     { "key": "electronics", "name": "Điện máy", "sortOrder": 2 },
@@ -8,7 +8,7 @@
     { "key": "sports", "name": "Thể thao", "sortOrder": 5 },
     { "key": "books", "name": "Sách", "sortOrder": 6 },
     { "key": "beauty", "name": "Mỹ phẩm", "sortOrder": 7 },
-    { "key": "food", "name": "Ẩm thực ĐN", "sortOrder": 8 }
+    { "key": "home", "name": "Nhà cửa & Đời sống", "sortOrder": 8 }
   ],
   "shops": [
     {
@@ -29,8 +29,11 @@
         ["Áo Thun Cổ Tròn Basic", 129000, "t-shirt plain", "size"],
         ["Quần Jean Ống Rộng Lưng Cao", 359000, "wide leg jeans", "size"],
         ["Áo Len Cardigan Mỏng", 279000, "knitted cardigan", "size"],
-        ["Áo Dài Lụa Cách Tân", 690000, "ao dai", "size"]
-      ]
+        ["Áo Dài Lụa Cách Tân", 690000, "ao dai", "size"],
+        ["Áo Khoác Dạ Dáng Dài", 890000, "wool coat", "size", "draft"],
+        ["Đầm Dạ Hội Đính Đá", 1590000, "evening gown", "size", "removed"]
+      ],
+      "status": "ACTIVE"
     },
     {
       "key": "vai-may-do",
@@ -50,8 +53,11 @@
         ["Khăn Lụa Tơ Tằm Hội An", 320000, "silk scarf", null],
         ["Cà Vạt Lụa Họa Tiết", 159000, "necktie", null],
         ["Thắt Lưng Da Bò Thật", 349000, "leather belt", null],
-        ["Túi Tote Vải Canvas", 149000, "canvas tote bag", null]
-      ]
+        ["Túi Tote Vải Canvas", 149000, "canvas tote bag", null],
+        ["Áo Gile Nam Công Sở", 359000, "waistcoat", "size", "hidden"],
+        ["Nơ Cổ Lụa Nam", 99000, "bow tie", null, "resubmitted"]
+      ],
+      "status": "ACTIVE"
     },
     {
       "key": "dien-may-hai-chau",
@@ -71,8 +77,11 @@
         ["Đồng Hồ Thông Minh Theo Dõi Sức Khỏe", 1290000, "smartwatch", null],
         ["Cáp Sạc USB-C Bọc Dù 2m", 99000, "usb-c cable", null],
         ["Bàn Phím Cơ Không Dây", 1150000, "mechanical keyboard", null],
-        ["Chuột Không Dây Yên Tĩnh", 249000, "wireless computer mouse", null]
-      ]
+        ["Chuột Không Dây Yên Tĩnh", 249000, "wireless computer mouse", null],
+        ["Tai Nghe Có Dây Gaming", 390000, "headset with microphone", null, "removed"],
+        ["Webcam Full HD 1080p", 590000, "webcam", null, "soldout"]
+      ],
+      "status": "ACTIVE"
     },
     {
       "key": "gia-dung-thanh-khe",
@@ -92,8 +101,11 @@
         ["Nồi Cơm Điện Cao Tần 1.8L", 1890000, "rice cooker", null],
         ["Máy Pha Cà Phê Phin Điện", 990000, "coffee maker", null],
         ["Bàn Ủi Hơi Nước Cầm Tay", 459000, "steam iron", null],
-        ["Đèn Bàn LED Chống Cận", 329000, "led desk lamp", null]
-      ]
+        ["Đèn Bàn LED Chống Cận", 329000, "led desk lamp", null],
+        ["Máy Hút Bụi Cầm Tay", 1290000, "vacuum cleaner", null, "draft"],
+        ["Lò Vi Sóng 20L", 1690000, "microwave oven", null, "deleted"]
+      ],
+      "status": "ACTIVE"
     },
     {
       "key": "bach-hoa-hoa-khanh",
@@ -113,8 +125,11 @@
         ["Trà Xanh Thái Nguyên 200g", 79000, "green tea leaves", null],
         ["Mật Ong Rừng Nguyên Chất 500ml", 210000, "honey jar", null],
         ["Hạt Điều Rang Muối 500g", 175000, "roasted cashew nuts", null],
-        ["Bột Giặt Hữu Cơ 3kg", 159000, "laundry detergent", null]
-      ]
+        ["Bột Giặt Hữu Cơ 3kg", 159000, "laundry detergent", null],
+        ["Nước Lau Sàn Hương Sả 1L", 49000, "floor cleaner bottle", null, "hidden"],
+        ["Khăn Giấy Rút 3 Lớp", 69000, "tissue box", null, "resubmitted"]
+      ],
+      "status": "ACTIVE"
     },
     {
       "key": "me-be-cam-le",
@@ -134,8 +149,11 @@
         ["Đồ Chơi Xếp Hình Gỗ Montessori", 159000, "wooden toy blocks", null],
         ["Khăn Sữa Sợi Tre 10 Chiếc", 99000, "baby towel", null],
         ["Ghế Ăn Dặm Đa Năng", 890000, "high chair baby", null],
-        ["Địu Em Bé Trợ Lực", 459000, "baby carrier", null]
-      ]
+        ["Địu Em Bé Trợ Lực", 459000, "baby carrier", null],
+        ["Máy Hâm Sữa Đa Năng", 450000, "bottle warmer", null, "removed"],
+        ["Nôi Em Bé Gỗ Tự Nhiên", 1890000, "wooden crib", null, "soldout"]
+      ],
+      "status": "ACTIVE"
     },
     {
       "key": "the-thao-son-tra",
@@ -155,8 +173,11 @@
         ["Bình Nước Thể Thao Giữ Nhiệt 750ml", 219000, "stainless steel water bottle", null],
         ["Áo Chạy Bộ Thoáng Khí", 179000, "running shirt", "size"],
         ["Ván Lướt Sóng Mềm 7ft", 3990000, "surfboard", null],
-        ["Bộ Dây Kháng Lực 5 Mức", 249000, "resistance bands", null]
-      ]
+        ["Bộ Dây Kháng Lực 5 Mức", 249000, "resistance bands", null],
+        ["Vợt Cầu Lông Carbon", 690000, "badminton racket", null, "draft"],
+        ["Bóng Đá Size 5", 259000, "soccer ball", null, "removed"]
+      ],
+      "status": "ACTIVE"
     },
     {
       "key": "nha-sach-hai-chau",
@@ -176,8 +197,11 @@
         ["Sách Tranh Thiếu Nhi Song Ngữ", 79000, "children picture book", null],
         ["Tư Duy Nhanh Và Chậm", 189000, "book reading", null],
         ["Bộ Bút Highlight Pastel 6 Màu", 65000, "highlighter pens", null],
-        ["Lịch Để Bàn 2026 Đà Nẵng", 59000, "desk calendar", null]
-      ]
+        ["Lịch Để Bàn 2026 Đà Nẵng", 59000, "desk calendar", null],
+        ["Truyện Tranh Bản Đặc Biệt", 99000, "comic books", null, "hidden"],
+        ["Bản Đồ Du Lịch Đà Nẵng", 39000, "tourist map", null, "deleted"]
+      ],
+      "status": "ACTIVE"
     },
     {
       "key": "my-pham-ngu-hanh-son",
@@ -197,75 +221,199 @@
         ["Son Thỏi Lì Màu Đỏ Gạch", 159000, "lipstick", null],
         ["Bộ Cọ Trang Điểm 12 Món", 285000, "makeup brushes", null],
         ["Dầu Gội Bưởi Kích Mọc Tóc", 139000, "shampoo bottle", null],
-        ["Nước Hoa Hồng Không Cồn 200ml", 119000, "rose water", null]
-      ]
+        ["Nước Hoa Hồng Không Cồn 200ml", 119000, "rose water", null],
+        ["Mặt Nạ Đất Sét Bùn Khoáng", 159000, "facial mask cosmetic", null, "resubmitted"],
+        ["Kem Trị Mụn Cấp Tốc", 189000, "skincare products", null, "removed"]
+      ],
+      "status": "ACTIVE"
     },
     {
-      "key": "dac-san-han-market",
-      "name": "Đặc Sản Chợ Hàn",
-      "category": "food",
-      "district": "Hải Châu",
-      "ward": "Hải Châu",
-      "street": "119 Trần Phú",
-      "phone": "0905100110",
-      "cover": "Han market Da Nang",
-      "description": "Đặc sản Đà Nẵng đóng gói làm quà: chả bò, mực rim, tré, bánh khô mè.",
-      "products": [
-        ["Combo Gia Vị Đặc Sản Đà Nẵng 10 Loại", 189000, "spices market vietnam", null],
-        ["Chả Bò Đà Nẵng 500g", 165000, "cha bo", null],
-        ["Mực Rim Me Đặc Biệt 300g", 155000, "dried squid", null],
-        ["Bánh Khô Mè Cẩm Lệ Hộp 500g", 69000, "sesame cookies", null],
-        ["Tré Đà Nẵng Gói 10 Cái", 120000, "nem chua", null],
-        ["Mắm Ruốc Huế Hũ 400g", 75000, "shrimp paste", null],
-        ["Cá Bò Tẩm Gia Vị 500g", 210000, "dried fish vietnam", null],
-        ["Hộp Quà Tết Đặc Sản Miền Trung", 590000, "gift box ribbon", null]
-      ]
-    },
-    {
-      "key": "ca-phe-moc",
-      "name": "Cà Phê Mộc Thanh Khê",
-      "category": "food",
-      "district": "Thanh Khê",
-      "ward": "An Khê",
-      "street": "51 Hà Huy Tập",
-      "phone": "0905100111",
-      "cover": "Vietnamese cafe",
-      "description": "Cà phê rang mộc từ Cầu Đất và Khe Sanh, rang mới mỗi tuần.",
-      "products": [
-        ["Cà Phê Robusta Rang Mộc 500g", 135000, "robusta coffee", null],
-        ["Cà Phê Arabica Cầu Đất 250g", 165000, "arabica coffee beans", null],
-        ["Phin Nhôm Pha Cà Phê", 45000, "vietnamese coffee filter phin", null],
-        ["Cà Phê Muối Hòa Tan Hộp 10 Gói", 89000, "instant coffee", null],
-        ["Cold Brew Đóng Chai 500ml", 59000, "cold brew coffee", null],
-        ["Bộ Quà Tặng Cà Phê & Phin", 299000, "ca phe sua da", null],
-        ["Ly Sứ Men Lam Hội An", 95000, "blue white ceramic cup", null],
-        ["Cacao Nguyên Chất Đắk Lắk 300g", 115000, "cocoa powder", null]
-      ]
-    },
-    {
-      "key": "bep-nha-mi-quang",
-      "name": "Bếp Nhà Mì Quảng",
-      "category": "food",
+      "key": "noi-that-hoa-xuan",
+      "name": "Nội Thất Gỗ Hòa Xuân",
+      "category": "home",
       "district": "Cẩm Lệ",
-      "ward": "Khuê Trung",
-      "street": "18 Núi Thành",
-      "phone": "0905100112",
-      "cover": "Vietnamese street food",
-      "description": "Mì Quảng, bánh tráng cuốn thịt heo đóng gói chân không, giao trong ngày.",
+      "ward": "Hòa Xuân",
+      "street": "27 Nguyễn Phước Lan",
+      "phone": "0905100110",
+      "cover": "furniture store",
+      "description": "Nội thất gỗ tự nhiên đóng tại xưởng Hòa Xuân. Giao và lắp miễn phí nội thành.",
+      "status": "ACTIVE",
       "products": [
-        ["Mì Quảng Gà Đóng Gói (4 Phần)", 159000, "Mi Quang", null],
-        ["Bánh Tráng Cuốn Thịt Heo Set 2 Người", 179000, "banh trang cuon thit heo", null],
-        ["Bánh Tráng Đại Lộc Xấp 20 Cái", 45000, "rice paper vietnam", null],
-        ["Nước Lèo Mì Quảng Cô Đặc 1L", 99000, "vietnamese soup broth", null],
-        ["Bún Chả Cá Đà Nẵng (3 Phần)", 145000, "bun cha ca", null],
-        ["Bánh Xèo Miền Trung Bột Pha Sẵn", 55000, "banh xeo", null],
-        ["Tương Ớt Nhà Làm 250ml", 39000, "hot sauce bottle", null],
-        ["Rau Sống Sạch Hòa Vang 500g", 35000, "vietnamese herbs vegetables", null]
+        ["Kệ Sách Gỗ Thông 5 Tầng", 690000, "wooden bookshelf", null],
+        ["Bàn Làm Việc Gỗ Cao Su 1m2", 1450000, "wooden desk", null],
+        ["Ghế Đôn Gỗ Tròn", 189000, "wooden stool", null],
+        ["Kệ Treo Tường Trang Trí", 159000, "wall shelf", null],
+        ["Tủ Đầu Giường 2 Ngăn", 549000, "bedside table", null],
+        ["Gương Đứng Khung Gỗ", 790000, "standing mirror", null],
+        ["Giá Phơi Đồ Inox Gấp Gọn", 329000, "clothes drying rack", null],
+        ["Thảm Trải Sàn Sợi Cói", 259000, "woven rug", null],
+        ["Sofa Băng Nỉ 3 Chỗ", 4590000, "sofa", null, "draft"],
+        ["Bàn Trà Mặt Kính", 990000, "coffee table", null, "removed"]
       ]
+    },
+    {
+      "key": "gom-non-nuoc",
+      "name": "Gốm Sứ & Đá Mỹ Nghệ Non Nước",
+      "category": "home",
+      "district": "Ngũ Hành Sơn",
+      "ward": "Hòa Hải",
+      "street": "56 Huyền Trân Công Chúa",
+      "phone": "0905100111",
+      "cover": "pottery shop",
+      "description": "Gốm sứ và đá mỹ nghệ làng nghề Non Nước. Đóng gói chống vỡ, đổi mới nếu vỡ khi nhận.",
+      "status": "ACTIVE",
+      "products": [
+        ["Bình Hoa Gốm Men Lam", 245000, "ceramic vase", null],
+        ["Bộ Ấm Chén Gốm 6 Món", 390000, "ceramic tea set", null],
+        ["Chậu Cây Gốm Trắng Mini", 79000, "ceramic flower pot", null],
+        ["Tượng Đá Mỹ Nghệ Non Nước", 650000, "marble sculpture", null],
+        ["Đĩa Gốm Vẽ Tay 25cm", 129000, "painted ceramic plate", null],
+        ["Bộ Bát Gốm 4 Cái", 159000, "ceramic bowls", null],
+        ["Đèn Lồng Hội An Vải Lụa", 120000, "Hoi An lanterns", null],
+        ["Nến Thơm Hũ Gốm", 99000, "scented candle", null],
+        ["Lục Bình Gốm Cao 1m", 2890000, "large ceramic vase", null, "hidden"],
+        ["Tranh Đá Phong Thủy", 1200000, "stone carving", null, "resubmitted"]
+      ]
+    },
+    {
+      "key": "do-choi-lien-chieu",
+      "name": "Thế Giới Đồ Chơi Liên Chiểu",
+      "category": "baby",
+      "district": "Liên Chiểu",
+      "ward": "Hòa Minh",
+      "street": "102 Tôn Đức Thắng",
+      "phone": "0905100112",
+      "cover": "toy shop shelves",
+      "description": "Đồ chơi giáo dục cho bé 1–10 tuổi, đạt chuẩn an toàn. Gói quà miễn phí.",
+      "status": "ACTIVE",
+      "products": [
+        ["Bộ Xếp Hình Thành Phố 500 Chi Tiết", 459000, "lego bricks", null],
+        ["Xe Đạp Thăng Bằng Cho Bé", 690000, "balance bike", null],
+        ["Gấu Bông Teddy 60cm", 199000, "teddy bear", null],
+        ["Bộ Đồ Chơi Nấu Ăn Mini", 259000, "toy kitchen", null],
+        ["Xe Ô Tô Điều Khiển Từ Xa", 389000, "radio controlled car", null],
+        ["Bảng Vẽ Nam Châm Tự Xóa", 129000, "magnetic drawing board", null],
+        ["Đồ Chơi Xúc Cát Đi Biển", 89000, "beach toys", null],
+        ["Bộ Ghép Hình 1000 Mảnh", 179000, "jigsaw puzzle", null],
+        ["Nhà Bóng Trẻ Em Gấp Gọn", 549000, "ball pit", null, "deleted"],
+        ["Búp Bê Vải Handmade", 149000, "rag doll", null, "soldout"]
+      ]
+    },
+    {
+      "key": "dong-ho-le-duan",
+      "name": "Đồng Hồ & Phụ Kiện Lê Duẩn",
+      "category": "fashion",
+      "district": "Hải Châu",
+      "ward": "Thạch Thang",
+      "street": "180 Lê Duẩn",
+      "phone": "0905100113",
+      "cover": "watch shop",
+      "description": "Đồng hồ, kính mát và phụ kiện da. Bảo hành máy 24 tháng.",
+      "status": "SUSPENDED",
+      "reason": "Nhiều khiếu nại giao hàng không đúng mô tả; tạm đình chỉ để xác minh nguồn gốc hàng hóa.",
+      "products": [
+        ["Đồng Hồ Nam Dây Da", 890000, "leather wristwatch", null],
+        ["Đồng Hồ Nữ Mặt Tròn Mạ Vàng", 1190000, "women wristwatch", null],
+        ["Kính Mát Phân Cực", 290000, "sunglasses", null],
+        ["Ví Da Nam Gập Đôi", 259000, "leather wallet", null],
+        ["Vòng Tay Bạc Ta", 350000, "silver bracelet", null],
+        ["Mũ Lưỡi Trai Thêu Chữ", 129000, "baseball cap", null]
+      ]
+    },
+    {
+      "key": "tranh-son-mai",
+      "name": "Tranh Sơn Mài Mân Thái",
+      "category": "home",
+      "district": "Sơn Trà",
+      "ward": "Mân Thái",
+      "street": "14 Hoàng Sa",
+      "phone": "0905100114",
+      "cover": "lacquer painting",
+      "description": "Tranh sơn mài, tranh thêu thủ công vẽ cảnh Đà Nẵng – Hội An.",
+      "status": "PENDING",
+      "products": []
+    },
+    {
+      "key": "xe-dap-hoa-khanh",
+      "name": "Xe Đạp & Phụ Kiện Hòa Khánh",
+      "category": "sports",
+      "district": "Liên Chiểu",
+      "ward": "Hòa Khánh Nam",
+      "street": "220 Âu Cơ",
+      "phone": "0905100115",
+      "cover": "bicycle shop",
+      "description": "Xe đạp thể thao, xe đạp trẻ em và phụ kiện. Bảo dưỡng miễn phí 6 tháng.",
+      "status": "PENDING",
+      "products": []
+    },
+    {
+      "key": "thoi-trang-tre-em",
+      "name": "Thời Trang Trẻ Em Bống",
+      "category": "baby",
+      "district": "Thanh Khê",
+      "ward": "Chính Gián",
+      "street": "77 Lê Độ",
+      "phone": "0905100116",
+      "cover": "children clothing store",
+      "description": "Quần áo trẻ em cotton 100%, size 1–12 tuổi.",
+      "status": "PENDING",
+      "products": []
+    },
+    {
+      "key": "hang-hieu-gia-re",
+      "name": "Hàng Hiệu Giá Rẻ 99K",
+      "category": "fashion",
+      "district": "Hải Châu",
+      "ward": "Phước Ninh",
+      "street": "9 Nguyễn Văn Linh",
+      "phone": "0905100117",
+      "cover": "clothing rack",
+      "description": "Quần áo hàng hiệu đồng giá 99K.",
+      "status": "REJECTED",
+      "reason": "Tên gian hàng gây hiểu nhầm là hàng chính hãng; cần bổ sung giấy tờ chứng minh nguồn gốc sản phẩm.",
+      "products": []
+    },
+    {
+      "key": "dien-thoai-cu",
+      "name": "Điện Thoại Cũ Giá Sốc",
+      "category": "electronics",
+      "district": "Thanh Khê",
+      "ward": "Tam Thuận",
+      "street": "301 Trần Cao Vân",
+      "phone": "0905100118",
+      "cover": "mobile phone shop",
+      "description": "Điện thoại cũ đủ loại.",
+      "status": "REJECTED",
+      "reason": "Mô tả quá sơ sài và thiếu chính sách bảo hành cho hàng đã qua sử dụng.",
+      "products": []
+    },
+    {
+      "key": "may-tre-cam-ne",
+      "name": "Mỹ Nghệ Mây Tre Cẩm Nê",
+      "category": "home",
+      "district": "Hòa Vang",
+      "ward": "Hòa Tiến",
+      "street": "Thôn Cẩm Nê",
+      "phone": "0905100119",
+      "cover": "bamboo handicraft",
+      "description": "Giỏ, đèn, đồ trang trí đan từ mây tre của làng nghề Cẩm Nê.",
+      "status": "RESUBMITTED",
+      "reason": "Địa chỉ lấy hàng chưa rõ số nhà; vui lòng cập nhật địa chỉ chi tiết.",
+      "products": []
     }
   ],
   "variantSets": {
-    "size": { "label": "Kích cỡ", "values": ["S", "M", "L", "XL"] },
-    "shoe": { "label": "Size giày", "values": ["37", "38", "39", "40", "41", "42"] }
+    "size": {
+      "label": "Kích cỡ",
+      "values": ["S", "M", "L", "XL"]
+    },
+    "shoe": {
+      "label": "Size giày",
+      "values": ["37", "38", "39", "40", "41", "42"]
+    }
+  },
+  "removedCategory": {
+    "name": "Ẩm thực ĐN",
+    "shops": ["dac-san-han-market", "ca-phe-moc", "bep-nha-mi-quang"]
   }
 }
