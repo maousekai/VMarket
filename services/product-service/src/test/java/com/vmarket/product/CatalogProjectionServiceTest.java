@@ -14,6 +14,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 
 import com.vmarket.product.model.Category;
 import com.vmarket.product.model.Product;
@@ -31,6 +33,10 @@ class CatalogProjectionServiceTest {
 	@Mock ProductRepository productRepository;
 	@Mock CatalogProjectionBatchWriter writer;
 	private CatalogProjectionService service;
+
+	private static PageRequest page(int number) {
+		return PageRequest.of(number, 100, Sort.by("id"));
+	}
 
 	@BeforeEach
 	void setUp() {
@@ -61,12 +67,12 @@ class CatalogProjectionServiceTest {
 		when(categoryRepository.findByParentId("child")).thenReturn(List.of());
 		when(categoryRepository.findById("child")).thenReturn(Optional.of(child));
 		when(categoryRepository.findById("root")).thenReturn(Optional.of(root));
-		when(productRepository.findTop100ByCategoryIdAndDeletedAtIsNullAndIdGreaterThanOrderByIdAsc(
-				"root", "")).thenReturn(List.of());
-		when(productRepository.findTop100ByCategoryIdAndDeletedAtIsNullAndIdGreaterThanOrderByIdAsc(
-				"child", "")).thenReturn(List.of(product));
-		when(productRepository.findTop100ByCategoryIdAndDeletedAtIsNullAndIdGreaterThanOrderByIdAsc(
-				"child", "p1")).thenReturn(List.of());
+		when(productRepository.findByCategoryIdAndDeletedAtIsNull(
+				"root", page(0))).thenReturn(List.of());
+		when(productRepository.findByCategoryIdAndDeletedAtIsNull(
+				"child", page(0))).thenReturn(List.of(product));
+		when(productRepository.findByCategoryIdAndDeletedAtIsNull(
+				"child", page(1))).thenReturn(List.of());
 
 		service.synchronizeCategorySubtree("root");
 
@@ -78,10 +84,10 @@ class CatalogProjectionServiceTest {
 	@Test
 	void shopSuspensionAndModerationRestoreKeepOriginalStatus() {
 		Product product = product("p1", ProductStatus.ACTIVE);
-		when(productRepository.findTop100ByShopIdAndDeletedAtIsNullAndIdGreaterThanOrderByIdAsc(
-				"shop-1", "")).thenReturn(List.of(product));
-		when(productRepository.findTop100ByShopIdAndDeletedAtIsNullAndIdGreaterThanOrderByIdAsc(
-				"shop-1", "p1")).thenReturn(List.of());
+		when(productRepository.findByShopIdAndDeletedAtIsNull(
+				"shop-1", page(0))).thenReturn(List.of(product));
+		when(productRepository.findByShopIdAndDeletedAtIsNull(
+				"shop-1", page(1))).thenReturn(List.of());
 
 		service.synchronizeShopProducts("shop-1", false);
 		product.setModerationRemoved(true);
@@ -102,10 +108,10 @@ class CatalogProjectionServiceTest {
 		product.setStatusBeforeShopSuspension(ProductStatus.ACTIVE);
 		product.setModerationRemoved(true);
 		product.setStatusBeforeModeration(ProductStatus.HIDDEN);
-		when(productRepository.findTop100ByShopIdAndDeletedAtIsNullAndIdGreaterThanOrderByIdAsc(
-				"shop-1", "")).thenReturn(List.of(product));
-		when(productRepository.findTop100ByShopIdAndDeletedAtIsNullAndIdGreaterThanOrderByIdAsc(
-				"shop-1", "p1")).thenReturn(List.of());
+		when(productRepository.findByShopIdAndDeletedAtIsNull(
+				"shop-1", page(0))).thenReturn(List.of(product));
+		when(productRepository.findByShopIdAndDeletedAtIsNull(
+				"shop-1", page(1))).thenReturn(List.of());
 
 		service.synchronizeShopProducts("shop-1", true);
 
@@ -121,9 +127,9 @@ class CatalogProjectionServiceTest {
 		product.setMaxPrice(null);
 		product.setAvailableStock(0);
 		when(categoryRepository.findById("root")).thenReturn(Optional.of(category("root", null, true)));
-		when(productRepository.findTop100ByDeletedAtIsNullAndIdGreaterThanOrderByIdAsc(""))
+		when(productRepository.findByDeletedAtIsNull(page(0)))
 				.thenReturn(List.of(product));
-		when(productRepository.findTop100ByDeletedAtIsNullAndIdGreaterThanOrderByIdAsc("p1"))
+		when(productRepository.findByDeletedAtIsNull(page(1)))
 				.thenReturn(List.of());
 
 		service.synchronizeAllProducts();

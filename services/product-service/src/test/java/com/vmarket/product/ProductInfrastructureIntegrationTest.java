@@ -89,6 +89,7 @@ class ProductInfrastructureIntegrationTest {
 	@Autowired EventsJson eventsJson;
 	@Autowired org.springframework.data.mongodb.core.MongoTemplate mongo;
 	@Autowired com.vmarket.product.controller.SearchSnapshotController snapshots;
+	@Autowired com.vmarket.product.service.ShopAccessService shopAccessService;
 
 	@BeforeEach
 	void cleanData() {
@@ -244,6 +245,23 @@ class ProductInfrastructureIntegrationTest {
 	private InventoryRequest inventoryRequest(String orderId, int quantity) {
 		return new InventoryRequest(orderId,
 				List.of(new InventoryRequest.InventoryItem("p1", "v1", quantity)));
+	}
+
+	@Test
+	void shopSuspensionHidesProductsWithObjectIdAndLegacyStringIds() {
+		List<String> ids = new ArrayList<>();
+		for (String id : new String[] {null, null, "legacy-string-id"}) {
+			Product product = product();
+			product.setId(id); // null: Mongo sinh ObjectId nhu san pham tao qua API
+			ids.add(productRepository.save(product).getId());
+		}
+
+		shopAccessService.suspend("shop-1", Instant.now(), false);
+
+		assertThat(productRepository.findAllById(ids)).hasSize(3).allSatisfy(product -> {
+			assertThat(product.isShopSuspended()).isTrue();
+			assertThat(product.isCatalogVisible()).isFalse();
+		});
 	}
 
 	private Product product() {

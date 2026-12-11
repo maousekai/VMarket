@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
 import com.vmarket.product.model.Category;
@@ -20,7 +22,13 @@ import com.vmarket.product.repository.ProductRepository;
 /** Maintains materialized category/shop/derived projections in bounded read batches. */
 @Service
 public class CatalogProjectionService {
-	private static final String FIRST_ID = "";
+	private static final int BATCH_SIZE = 100;
+
+	/** Cập nhật không đổi shopId/categoryId/deletedAt nên tập kết quả ổn định giữa các trang. */
+	private static PageRequest batch(int page) {
+		return PageRequest.of(page, BATCH_SIZE, Sort.by("id"));
+	}
+
 	private final CategoryRepository categoryRepository;
 	private final ProductRepository productRepository;
 	private final ProductDerivedFields derivedFields;
@@ -73,26 +81,23 @@ public class CatalogProjectionService {
 	}
 
 	public void synchronizeShopProducts(String shopId, boolean active) {
-		String afterId = FIRST_ID;
-		while (true) {
+		for (int page = 0; ; page++) {
 			List<Product> batch = productRepository
-					.findTop100ByShopIdAndDeletedAtIsNullAndIdGreaterThanOrderByIdAsc(shopId, afterId);
+					.findByShopIdAndDeletedAtIsNull(shopId, batch(page));
 			if (batch.isEmpty()) return;
 			List<Product> changed = new ArrayList<>();
 			for (Product product : batch) {
 				if (applyShopState(product, active)) changed.add(product);
 			}
 			batchWriter.saveAndPublish(changed);
-			afterId = batch.get(batch.size() - 1).getId();
 		}
 	}
 
 	public void synchronizeAllProducts() {
-		String afterId = FIRST_ID;
-		while (true) {
+		for (int page = 0; ; page++) {
 			Map<String, CategoryProjection> categories = new HashMap<>();
 			List<Product> batch = productRepository
-					.findTop100ByDeletedAtIsNullAndIdGreaterThanOrderByIdAsc(afterId);
+					.findByDeletedAtIsNull(batch(page));
 			if (batch.isEmpty()) return;
 			List<Product> changed = new ArrayList<>();
 			for (Product product : batch) {
@@ -108,7 +113,6 @@ public class CatalogProjectionService {
 				}
 			}
 			batchWriter.saveAndPublish(changed);
-			afterId = batch.get(batch.size() - 1).getId();
 		}
 	}
 
@@ -130,18 +134,16 @@ public class CatalogProjectionService {
 	}
 
 	private void synchronizeCategoryProducts(String categoryId) {
-		String afterId = FIRST_ID;
-		while (true) {
+		for (int page = 0; ; page++) {
 			Map<String, CategoryProjection> categories = new HashMap<>();
 			List<Product> batch = productRepository
-					.findTop100ByCategoryIdAndDeletedAtIsNullAndIdGreaterThanOrderByIdAsc(categoryId, afterId);
+					.findByCategoryIdAndDeletedAtIsNull(categoryId, batch(page));
 			if (batch.isEmpty()) return;
 			List<Product> changed = new ArrayList<>();
 			for (Product product : batch) {
 				if (refreshCategory(product, categories)) changed.add(product);
 			}
 			batchWriter.saveAndPublish(changed);
-			afterId = batch.get(batch.size() - 1).getId();
 		}
 	}
 
