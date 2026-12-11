@@ -144,7 +144,28 @@ export const adminRetryAssignment = async (assignmentId, expectedVersion) =>
  * version, recipient, pickups[], failures[], earliestRetryAt, zone, ward, codAmount, ...}.
  */
 export const listMyAssignments = async ({ scope = 'active', page = 0, size = 20 } = {}) =>
-  (await apiClient.get('/api/delivery/shipper/assignments', { params: { scope, page, size } })).data
+  recordServerClock(
+    await apiClient.get('/api/delivery/shipper/assignments', { params: { scope, page, size } }),
+  ).data
+
+/** Loi moi giao don: he thong da chon shipper nhung shipper chua bam Nhan don (het han sau 5 phut). */
+export const isPendingOffer = (assignment) =>
+  assignment?.status === 'ASSIGNED' && assignment.accepted === false
+
+export const acceptAssignment = async (assignmentId, expectedVersion) =>
+  (
+    await apiClient.post(`/api/delivery/shipper/assignments/${enc(assignmentId)}/accept`, {
+      expectedVersion,
+    })
+  ).data
+
+/** Tu choi: don chuyen cho shipper khac va khong quay lai voi nguoi nay. */
+export const declineAssignment = async (assignmentId, expectedVersion) =>
+  (
+    await apiClient.post(`/api/delivery/shipper/assignments/${enc(assignmentId)}/decline`, {
+      expectedVersion,
+    })
+  ).data
 
 /** Xac nhan da lay hang o mot shop; du moi shop thi chuyen PICKED_UP. */
 export const confirmPickup = async (assignmentId, shopId, expectedVersion) =>

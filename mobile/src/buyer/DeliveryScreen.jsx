@@ -1,19 +1,21 @@
-import { Linking } from 'react-native'
+import { Linking, Text, View } from 'react-native'
 import { router } from 'expo-router'
+import { Phone, Truck } from 'lucide-react-native'
 import {
-  Badge,
-  Body,
+  Avatar,
   Button,
-  Caption,
   Card,
-  Label,
-  Lines,
+  EmptyState,
+  IconButton,
   Loading,
   Notice,
+  RouteTimeline,
   Screen,
+  Section,
+  StatusPill,
 } from '../components/ui'
 import { BUYER_DELIVERY_STATUS_LABELS, canBuyerTrack, displayDate, telUrl } from '../deliveryStatus'
-import BuyerNav from './BuyerNav'
+import { makeStyles, spacing, type, useTheme } from '../theme'
 import { shortOrderId } from './catalog'
 import DeliveryMap from './DeliveryMap'
 import useBuyerDelivery from './useBuyerDelivery'
@@ -21,11 +23,32 @@ import useBuyerDelivery from './useBuyerDelivery'
 const STALE_MS = 2 * 60_000
 const time = new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false })
 
+/** Gop cac dong lien tiep cung trang thai (giong web #73) de hanh trinh khong lap nhan. */
+function journey(history, label) {
+  const rows = []
+  for (const entry of history) {
+    const title = label(entry.status)
+    if (rows.at(-1)?.title === title && !entry.public_reason) continue
+    rows.push({
+      key: `${entry.occurred_at}-${entry.status}`,
+      title,
+      meta: displayDate(entry.occurred_at),
+      subtitle: entry.public_reason || null,
+    })
+  }
+  return rows.map((row, index) => ({
+    ...row,
+    state: index === rows.length - 1 ? 'current' : 'done',
+  }))
+}
+
 /**
- * Theo doi giao hang (frame 3.8; "Vi tri chua cap nhat" 3.39): trang thai, ban do realtime khi shipper
- * da lay hang, ten / SDT shipper, hanh trinh voi ly do cong khai.
+ * Theo doi giao hang (muc 5.9): ban do len dau khi shipper dang giao, trang thai + "Truc tiep",
+ * shipper (avatar, nut goi), hanh trinh theo dau an "Tuyen giao" voi ly do cong khai.
  */
 export default function DeliveryScreen({ orderId }) {
+  const styles = useStyles()
+  const { colors } = useTheme()
   const state = useBuyerDelivery(orderId || null)
   const { assignment, history } = state
   const phone = telUrl(assignment?.shipper?.phone)
@@ -37,77 +60,84 @@ export default function DeliveryScreen({ orderId }) {
   return (
     <Screen
       title="Theo dõi đơn hàng"
+      subtitle={shortOrderId(orderId)}
+      back="/orders"
       refreshing={state.loading && !!assignment}
       onRefresh={state.retry}
-      footer={<BuyerNav active="home" />}
     >
-      <Label>{shortOrderId(orderId)}</Label>
       {state.loading && !assignment ? <Loading /> : null}
       {state.error ? <Notice tone="danger">{state.error}</Notice> : null}
       {!state.loading && !assignment && !state.error ? (
-        <Card title="Chưa có chuyến giao">
-          <Body>Gian hàng chưa bàn giao đơn cho đơn vị vận chuyển.</Body>
-        </Card>
+        <EmptyState
+          icon={Truck}
+          title="Chưa có chuyến giao"
+          message="Gian hàng chưa bàn giao đơn cho đơn vị vận chuyển."
+        />
       ) : null}
       {assignment && (
         <>
-          <Card title={status(assignment.status)}>
+          {showMap && (
+            <DeliveryMap location={assignment.location} deliveryPoint={assignment.deliveryPoint} />
+          )}
+          <Card>
+            <View style={styles.statusRow}>
+              <Text style={styles.status} accessibilityRole="header">
+                {status(assignment.status)}
+              </Text>
+              <StatusPill
+                label={state.live ? 'Trực tiếp' : 'Đang kết nối'}
+                tone={state.live ? 'success' : 'neutral'}
+              />
+            </View>
             {assignment.earliestRetryAt ? (
-              <Body>{`Dự kiến giao lại từ ${displayDate(assignment.earliestRetryAt)}`}</Body>
+              <Text style={styles.body}>
+                {`Dự kiến giao lại từ ${displayDate(assignment.earliestRetryAt)}`}
+              </Text>
+            ) : null}
+            {showMap && !stale && recordedAt ? (
+              <Text
+                style={styles.meta}
+              >{`Vị trí cập nhật lúc ${time.format(new Date(recordedAt))}`}</Text>
             ) : null}
             {!showMap && !['DELIVERED', 'RETURNED'].includes(assignment.status) ? (
-              <Body muted>Bản đồ hiển thị khi shipper đã lấy hàng và đang giao tới bạn.</Body>
+              <Text style={styles.meta}>
+                Bản đồ hiển thị khi shipper đã lấy hàng và đang giao tới bạn.
+              </Text>
             ) : null}
-            <Badge
-              label={state.live ? 'Trực tiếp' : 'Đang kết nối'}
-              tone={state.live ? 'success' : 'info'}
-            />
+            {assignment.shipper?.name ? (
+              <View style={styles.shipper}>
+                <Avatar name={assignment.shipper.name} />
+                <View style={styles.flex}>
+                  <Text style={styles.label}>{`Shipper ${assignment.shipper.name}`}</Text>
+                  {assignment.shipper.phone ? (
+                    <Text style={styles.meta}>{assignment.shipper.phone}</Text>
+                  ) : null}
+                </View>
+                {phone ? (
+                  <IconButton
+                    icon={Phone}
+                    label={`Gọi ${assignment.shipper.phone}`}
+                    color={colors.primary}
+                    onPress={() => Linking.openURL(phone).catch(() => {})}
+                    style={styles.call}
+                  />
+                ) : null}
+              </View>
+            ) : null}
           </Card>
-          {showMap && (
-            <>
-              <DeliveryMap
-                location={assignment.location}
-                deliveryPoint={assignment.deliveryPoint}
-              />
-              {stale ? (
-                <Card title="Vị trí chưa cập nhật">
-                  <Body>
-                    {recordedAt
-                      ? `Vị trí cuối lúc ${time.format(new Date(recordedAt))}. Shipper có thể đang mất sóng; bản đồ sẽ tự cập nhật khi có vị trí mới.`
-                      : 'Đang chờ vị trí đầu tiên của shipper.'}
-                  </Body>
-                </Card>
-              ) : (
-                <Caption>{`Vị trí cập nhật lúc ${time.format(new Date(recordedAt))}`}</Caption>
-              )}
-            </>
-          )}
-          {assignment.shipper?.name ? (
-            <Card title={`Shipper ${assignment.shipper.name}`}>
-              {assignment.shipper.phone ? <Body>{assignment.shipper.phone}</Body> : null}
-              {phone ? (
-                <Button
-                  title={`Gọi ${assignment.shipper.phone}`}
-                  variant="secondary"
-                  onPress={() => Linking.openURL(phone).catch(() => {})}
-                />
-              ) : null}
-            </Card>
+          {stale ? (
+            <Notice tone="warning">
+              {recordedAt
+                ? `Vị trí chưa cập nhật. Vị trí cuối lúc ${time.format(new Date(recordedAt))}. Shipper có thể đang mất sóng; bản đồ sẽ tự cập nhật khi có vị trí mới.`
+                : 'Vị trí chưa cập nhật. Đang chờ vị trí đầu tiên của shipper.'}
+            </Notice>
           ) : null}
           {history.length > 0 && (
-            <Card title="Hành trình">
-              <Lines
-                lines={history.map((entry) =>
-                  [
-                    displayDate(entry.occurred_at),
-                    status(entry.status),
-                    entry.public_reason || null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · '),
-                )}
-              />
-            </Card>
+            <Section title="Hành trình">
+              <Card>
+                <RouteTimeline steps={journey(history, status)} />
+              </Card>
+            </Section>
           )}
         </>
       )}
@@ -119,3 +149,21 @@ export default function DeliveryScreen({ orderId }) {
     </Screen>
   )
 }
+
+const useStyles = makeStyles((colors) => ({
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: spacing(3) },
+  status: { ...type.titleMedium, color: colors.text, flex: 1 },
+  body: { ...type.body, color: colors.text },
+  label: { ...type.label, color: colors.text },
+  meta: { ...type.caption, color: colors.muted },
+  shipper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing(3),
+    paddingTop: spacing(3),
+    borderTopWidth: 1,
+    borderTopColor: colors.outlineVariant,
+  },
+  call: { backgroundColor: colors.primaryContainer },
+  flex: { flex: 1, gap: 2 },
+}))

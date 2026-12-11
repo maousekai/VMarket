@@ -21,7 +21,7 @@ export const openLocationSettings = () =>
  * expo-task-manager khi tat man hinh, nen GPS nen dung han (review PR 68 lan 4, muc 1.2).
  */
 export const BACKGROUND_HELP =
-  'Một số máy (Xiaomi, Oppo, Vivo, Meizu…) chặn ứng dụng chạy nền khi tắt màn hình. Trong cài đặt của VMarket, bật "Cho phép chạy nền / Tự khởi động" và tắt tối ưu pin. Khi đang giao, ứng dụng giữ màn hình sáng; hãy để ứng dụng mở.'
+  'Một số máy (Xiaomi, Oppo, Vivo, Meizu…) chặn ứng dụng chạy nền khi tắt màn hình. Trong cài đặt của VMarket, bật "Cho phép chạy nền / Tự khởi động". Khi đang giao, ứng dụng giữ màn hình sáng; hãy để ứng dụng mở.'
 
 /** Trang thai chia se vi tri: quyen, dinh vi tat, bi thu hoi, dang gui, mat tin hieu. */
 export default function TrackingBanner({ tracking }) {

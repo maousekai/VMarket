@@ -17,6 +17,7 @@ public class AssignmentRetryJob {
 
     @Scheduled(fixedDelayString = "${app.assignment-retry.delay:5000}")
     public void run() {
+        worker.expireOffers();
         worker.runBatch();
     }
 }

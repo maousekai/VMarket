@@ -58,7 +58,10 @@ export default function ShiftBar({ revision, onChanged }) {
   return (
     <View style={[styles.bar, onShift ? styles.on : styles.off]} accessibilityLabel="Ca làm việc">
       <View style={styles.text}>
-        <Text style={styles.title}>{onShift ? 'Bạn đang trong ca' : 'Bạn đang ngoài ca'}</Text>
+        <View style={styles.titleRow}>
+          <View style={[styles.dot, onShift ? styles.dotOn : styles.dotOff]} />
+          <Text style={styles.title}>{onShift ? 'Bạn đang trong ca' : 'Bạn đang ngoài ca'}</Text>
+        </View>
         <Text style={styles.subtitle}>
           {onShift
             ? `Đang nhận đơn mới${shift.shiftChangedAt ? ` · vào ca lúc ${timeFormat.format(new Date(shift.shiftChangedAt))}` : ''}`
@@ -70,6 +73,7 @@ export default function ShiftBar({ revision, onChanged }) {
         <Button
           title={onShift ? 'Kết thúc ca' : 'Bắt đầu ca'}
           variant={onShift ? 'secondary' : 'primary'}
+          size="sm"
           loading={busy}
           disabled={busy}
           onPress={() => run(onShift ? () => endShift() : startShift)}
@@ -81,14 +85,20 @@ export default function ShiftBar({ revision, onChanged }) {
 
 const useStyles = makeStyles((colors) => ({
   bar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
     padding: spacing(4),
     borderRadius: radius.md,
-    borderWidth: 1,
-    gap: spacing(2),
+    gap: spacing(3),
   },
-  on: { backgroundColor: colors.successSoft, borderColor: colors.success },
-  off: { backgroundColor: colors.warningSoft, borderColor: colors.warning },
-  text: { gap: 2 },
-  title: { ...type.label, color: colors.text },
+  on: { backgroundColor: colors.successSoft },
+  off: { backgroundColor: colors.warningSoft },
+  text: { flex: 1, minWidth: 180, gap: 2 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing(2) },
+  dot: { width: 10, height: 10, borderRadius: 5 },
+  dotOn: { backgroundColor: colors.success },
+  dotOff: { backgroundColor: colors.warning },
+  title: { ...type.titleMedium, color: colors.text },
   subtitle: { ...type.body, color: colors.muted },
 }))

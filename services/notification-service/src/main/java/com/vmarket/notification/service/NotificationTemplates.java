@@ -226,8 +226,9 @@ public class NotificationTemplates {
 	// ---------------------------------------------------------------- Shipper
 
 	public NotificationMessage shipperAssigned(String orderId, String assignmentId) {
-		return new NotificationMessage(NotificationType.DELIVERY_ASSIGNED, "Bạn có chuyến giao hàng mới",
-				"Bạn được phân công giao đơn hàng " + orderId + ". Mở ứng dụng để xem địa chỉ lấy và giao hàng.",
+		return new NotificationMessage(NotificationType.DELIVERY_ASSIGNED, "Có đơn mời bạn giao",
+				"Đơn hàng " + orderId + " đang chờ bạn nhận. Mở ứng dụng để xem và bấm Nhận đơn trong 5 phút,"
+						+ " sau đó đơn sẽ chuyển cho shipper khác.",
 				"/shipper/assignments/" + assignmentId, Map.of("orderId", orderId, "assignmentId", assignmentId), true,
 				null);
 	}
