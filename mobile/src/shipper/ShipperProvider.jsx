@@ -20,20 +20,25 @@ export function ShipperProvider({ children }) {
   const [state, setState] = useState({ status: 'loading', items: [], error: '', revision: 0 })
   const request = useRef(0)
 
-  const load = useCallback(async () => {
+  // quiet: tai lai nen (man Don giao dang mo). Khong doi gi thi giu nguyen state de GPS va ca lam
+  // viec khong khoi dong lai; loi mang tam thoi bo qua, lan sau thu lai.
+  const load = useCallback(async (options) => {
+    const quiet = options?.quiet === true
     const current = ++request.current
     try {
       const items = await listMyAssignments({ scope: 'active' })
       if (current !== request.current) return
-      setState((previous) => ({
-        status: 'ready',
-        items,
-        error: '',
-        revision: previous.revision + 1,
-      }))
+      setState((previous) =>
+        quiet &&
+        previous.status === 'ready' &&
+        JSON.stringify(previous.items) === JSON.stringify(items)
+          ? previous
+          : { status: 'ready', items, error: '', revision: previous.revision + 1 },
+      )
     } catch (failure) {
       if (current !== request.current) return
       const error = getApiError(failure)
+      if (quiet && error.status !== 403) return
       if (error.status === 403) await stopTracking().catch(() => {})
       if (current !== request.current) return
       setState((previous) => ({

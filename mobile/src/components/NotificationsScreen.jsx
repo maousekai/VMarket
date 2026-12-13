@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Pressable, Text } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 import { router } from 'expo-router'
+import { Bell, CheckCheck } from 'lucide-react-native'
 import { getApiError } from '../api/client'
 import { listNotifications, markAllNotificationsRead, markNotificationRead } from '../api/shopApi'
 import { displayDate } from '../deliveryStatus'
-import { makeStyles, radius, spacing, type } from '../theme'
-import { Body, Button, Caption, Loading, Notice, Screen } from './ui'
+import { makeStyles, radius, spacing, type, useTheme } from '../theme'
+import { Button, EmptyState, IconButton, Loading, Notice, Screen } from './ui'
 
 /** Link cua Notification Service -> man trong app ("/orders/<id>" -> chi tiet don). */
 export function notificationTarget(link, role) {
@@ -18,6 +19,7 @@ export function notificationTarget(link, role) {
 /** Thong bao trong app (frame 3.94 nguoi mua, 3.95 shipper). */
 export default function NotificationsScreen({ role = 'buyer' }) {
   const styles = useStyles()
+  const { colors } = useTheme()
   const [state, setState] = useState({ items: [], page: 0, more: false, loading: true, error: '' })
   const request = useRef(null)
 
@@ -76,56 +78,92 @@ export default function NotificationsScreen({ role = 'buyer' }) {
     }
   }
 
+  const unread = state.items.some((item) => !item.read)
   return (
     <Screen
       title="Thông báo"
-      role={role}
+      back="/"
+      actions={
+        unread ? (
+          <IconButton icon={CheckCheck} label="Đánh dấu tất cả đã đọc" onPress={readAll} />
+        ) : null
+      }
       refreshing={state.loading && !state.items.length}
       onRefresh={() => load()}
+      contentStyle={styles.content}
     >
-      <Caption>Cập nhật của bạn</Caption>
       {state.error ? <Notice tone="danger">{state.error}</Notice> : null}
       {!state.loading && !state.items.length && !state.error && (
-        <Body muted>Bạn chưa có thông báo.</Body>
+        <EmptyState
+          icon={Bell}
+          title="Bạn chưa có thông báo"
+          message="Cập nhật về đơn hàng sẽ hiện ở đây."
+        />
       )}
-      {state.items.map((item) => (
-        <Pressable
-          key={item.id}
-          accessibilityRole="button"
-          accessibilityLabel={`${item.read ? '' : 'Chưa đọc. '}${item.title}`}
-          onPress={() => open(item)}
-          style={[styles.item, !item.read && styles.unread]}
-        >
-          <Text style={styles.title}>
-            {item.read ? '' : 'Chưa đọc · '}
-            {item.title}
-          </Text>
-          {item.message ? <Text style={styles.message}>{item.message}</Text> : null}
-          {item.createdAt ? <Text style={styles.time}>{displayDate(item.createdAt)}</Text> : null}
-        </Pressable>
-      ))}
+      {state.items.length ? (
+        <View style={styles.list}>
+          {state.items.map((item, index) => (
+            <Pressable
+              key={item.id}
+              accessibilityRole="button"
+              accessibilityLabel={`${item.read ? '' : 'Chưa đọc. '}${item.title}`}
+              onPress={() => open(item)}
+              style={({ pressed }) => [
+                styles.item,
+                index && styles.divider,
+                !item.read && styles.unread,
+                pressed && styles.pressed,
+              ]}
+            >
+              <View style={[styles.icon, item.read && styles.iconRead]}>
+                <Bell size={18} color={item.read ? colors.muted : colors.primary} strokeWidth={2} />
+              </View>
+              <View style={styles.body}>
+                <Text style={[styles.title, !item.read && styles.titleUnread]}>{item.title}</Text>
+                {item.message ? <Text style={styles.message}>{item.message}</Text> : null}
+                {item.createdAt ? (
+                  <Text style={styles.time}>{displayDate(item.createdAt)}</Text>
+                ) : null}
+              </View>
+              {!item.read ? <View style={styles.dot} /> : null}
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
       {state.loading && <Loading />}
       {state.more && !state.loading && (
         <Button title="Tải thêm" variant="secondary" onPress={() => load(state.page + 1)} />
-      )}
-      {state.items.some((item) => !item.read) && (
-        <Button title="Đánh dấu tất cả đã đọc" variant="secondary" onPress={readAll} />
       )}
     </Screen>
   )
 }
 
 const useStyles = makeStyles((colors) => ({
-  item: {
-    borderWidth: 1,
-    borderColor: colors.border,
+  content: { gap: spacing(3) },
+  list: {
+    backgroundColor: colors.surface,
     borderRadius: radius.md,
-    padding: spacing(4),
-    gap: spacing(1),
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
+    overflow: 'hidden',
+  },
+  item: { flexDirection: 'row', gap: spacing(3), padding: spacing(4) },
+  divider: { borderTopWidth: 1, borderTopColor: colors.outlineVariant },
+  unread: { backgroundColor: colors.primaryContainer },
+  pressed: { opacity: 0.85 },
+  icon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: colors.surface,
   },
-  unread: { borderColor: colors.primary },
-  title: { ...type.button, color: colors.primaryText },
-  message: { ...type.body, color: colors.text },
+  iconRead: { backgroundColor: colors.surfaceVariant },
+  body: { flex: 1, gap: spacing(1) },
+  title: { ...type.body, color: colors.text },
+  titleUnread: { fontWeight: '700' },
+  message: { ...type.body, color: colors.muted },
   time: { ...type.caption, color: colors.muted },
+  dot: { width: 8, height: 8, borderRadius: 4, marginTop: 6, backgroundColor: colors.primary },
 }))

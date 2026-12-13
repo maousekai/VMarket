@@ -284,6 +284,8 @@ order by s.id limit ? offset ?
     private void releaseToDispatch(Assignment a, String actor, String note, String shipper) {
         a.setShipperId(null);
         a.setStatus(DeliveryStatus.WAITING_ASSIGNMENT);
+        a.setOfferedAt(null);
+        a.setAcceptedAt(null);
         a.setVersion(a.getVersion() + 1);
         a.setTrackingSequence(a.getTrackingSequence() + 1);
         repo.save(a);
@@ -555,7 +557,7 @@ order by s.id limit ? offset ?
 
     private void autoAssign(Assignment a, String actor, String claim) {
         if (a.getStatus() != DeliveryStatus.WAITING_ASSIGNMENT) return;
-        for (String id : repo.candidates(a.getProvince(), a.getDistrict())) {
+        for (String id : repo.candidates(a.getId(), a.getProvince(), a.getDistrict())) {
             try {
                 if (!clients.activeShipper(id)) continue;
             } catch (ApiException unavailable) {
@@ -615,6 +617,9 @@ order by s.id limit ? offset ?
         a.setShipperId(shipper);
         if (a.getStatus() == DeliveryStatus.WAITING_ASSIGNMENT)
             a.setStatus(DeliveryStatus.ASSIGNED);
+        // Tu dong hay admin gan deu chi la loi moi: shipper phai bam Nhan don moi lay hang duoc.
+        a.setOfferedAt(clock.instant());
+        a.setAcceptedAt(null);
         if (previous != null) {
             a.setLatitude(null);
             a.setLongitude(null);
@@ -688,6 +693,95 @@ order by s.id limit ? offset ?
                             assign(a, shipper, actor, request.reason(), mismatch);
                             return repo.find(id, false);
                         });
+    }
+
+    // ---------------------------------------------------------------- offer (nhan / tu choi)
+
+    public Instant offerExpiresAt(Assignment a) {
+        return a.pendingOffer()
+                ? a.getOfferedAt().plus(properties.getOfferTimeout())
+                : null;
+    }
+
+    /** Shipper nhan loi moi: tu day chuyen moi la cua shipper va duoc lay hang. */
+    public Assignment accept(String actor, String id, long expectedVersion) {
+        requireActiveShipper(actor);
+        return tx().execute(
+                        ignored -> {
+                            Assignment a = repo.find(id, true);
+                            requireShipper(a, actor);
+                            if (a.accepted()) return a;
+                            if (!a.pendingOffer())
+                                throw ApiException.conflict(
+                                        "OFFER_NOT_PENDING", "Đơn không còn chờ bạn nhận");
+                            if (!clock.instant().isBefore(offerExpiresAt(a)))
+                                throw ApiException.conflict(
+                                        "OFFER_EXPIRED",
+                                        "Lời mời đã hết hạn, đơn đã chuyển cho shipper khác");
+                            fence(a, expectedVersion);
+                            a.setAcceptedAt(clock.instant());
+                            a.setVersion(a.getVersion() + 1);
+                            repo.save(a);
+                            return repo.find(id, false);
+                        });
+    }
+
+    /** Shipper tu choi loi moi: chuyen ve cho phan cong va moi shipper ke tiep. */
+    public void decline(String actor, String id, long expectedVersion) {
+        requireLocalShipper(actor);
+        boolean released =
+                Boolean.TRUE.equals(
+                        tx().execute(
+                                        ignored -> {
+                                            Assignment a = repo.find(id, true);
+                                            // Bam lai sau khi da tu choi: khong loi.
+                                            if (!actor.equals(a.getShipperId())
+                                                    && repo.declined(id, actor)) return false;
+                                            requireShipper(a, actor);
+                                            if (!a.pendingOffer())
+                                                throw ApiException.conflict(
+                                                        "OFFER_NOT_PENDING",
+                                                        "Đã nhận đơn thì không từ chối được");
+                                            fence(a, expectedVersion);
+                                            repo.decline(id, actor, "DECLINED", clock.instant());
+                                            revoke(a, actor);
+                                            releaseToDispatch(
+                                                    a, actor, "Shipper từ chối nhận đơn", actor);
+                                            return true;
+                                        }));
+        if (released) autoAssign(repo.find(id, false), actor);
+    }
+
+    /** Loi moi qua han chua nhan: coi nhu tu choi, moi shipper ke tiep. Tra so loi moi da xu ly. */
+    public int expireOffers() {
+        Instant before = clock.instant().minus(properties.getOfferTimeout());
+        int expired = 0;
+        for (String id : repo.expiredOffers(before, 20)) {
+            boolean released =
+                    Boolean.TRUE.equals(
+                            tx().execute(
+                                            ignored -> {
+                                                Assignment a = repo.find(id, true);
+                                                if (!a.pendingOffer()
+                                                        || a.getOfferedAt().isAfter(before))
+                                                    return false;
+                                                String shipper = a.getShipperId();
+                                                repo.decline(
+                                                        id, shipper, "EXPIRED", clock.instant());
+                                                revoke(a, shipper);
+                                                releaseToDispatch(
+                                                        a,
+                                                        "system:offer-expired",
+                                                        "Shipper không nhận đơn kịp thời hạn",
+                                                        shipper);
+                                                return true;
+                                            }));
+            if (released) {
+                expired++;
+                autoAssign(repo.find(id, false), "system:offer-expired");
+            }
+        }
+        return expired;
     }
 
     private void requireShipper(Assignment a, String actor) {
@@ -913,6 +1007,9 @@ order by s.id limit ? offset ?
                                 throw ApiException.conflict(
                                         "INVALID_TRANSITION", "Chuyến chưa ở bước lấy hàng");
                             }
+                            if (!a.accepted())
+                                throw ApiException.conflict(
+                                        "OFFER_NOT_ACCEPTED", "Hãy nhận đơn trước khi lấy hàng");
                             fence(a, expectedVersion);
                             if (!repo.markHandoff(a.getId(), shopId, "picked_up_at", clock.instant()))
                                 return a;
@@ -1333,8 +1430,9 @@ order by s.id limit ? offset ?
         view.put("earliestRetryAt", earliestRetryAt(a));
         view.put("codAmount", a.getCodAmount());
         view.put("deliveryPoint", deliveryPoint(json.readTree(a.getOrderSnapshot())));
-        // Ten va SDT shipper tu khi phan cong toi khi giao xong (review PR 68, muc 4.11).
+        // Ten va SDT shipper tu khi shipper nhan don toi khi giao xong (review PR 68, muc 4.11).
         if (a.getShipperId() != null
+                && !a.pendingOffer()
                 && Set.of(
                                 DeliveryStatus.ASSIGNED,
                                 DeliveryStatus.PICKED_UP,
@@ -1438,6 +1536,8 @@ order by s.id limit ? offset ?
         view.put("createdAt", a.getCreatedAt());
         view.put("updatedAt", a.getUpdatedAt());
         view.put("assignedAt", repo.lastTransition(a.getId(), DeliveryStatus.ASSIGNED.name()));
+        view.put("accepted", !a.pendingOffer());
+        view.put("offerExpiresAt", offerExpiresAt(a));
         view.put(
                 "completedAt",
                 a.getStatus().terminal() || a.getStatus() == DeliveryStatus.RETURN_DROPPED_OFF
@@ -1524,8 +1624,15 @@ order by s.id limit ? offset ?
     }
 
     public List<Map<String, Object>> assigned(String actor, String scope, int page, int size) {
+        return assigned(actor, scope, null, page, size);
+    }
+
+    public List<Map<String, Object>> assigned(
+            String actor, String scope, String status, int page, int size) {
         requireActiveShipper(actor);
-        return repo.assigned(actor, scope, page, size).stream().map(this::shipperView).toList();
+        return repo.assigned(actor, scope, status, page, size).stream()
+                .map(this::shipperView)
+                .toList();
     }
 
     public static boolean admin(Authentication auth) {

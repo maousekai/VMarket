@@ -23,6 +23,15 @@ public class AssignmentRetryWorker {
 
     private record Claim(String id, String token, int attempts) {}
 
+    /** Loi moi qua han chua nhan: chuyen cho shipper ke tiep (khong de loi lam hong batch retry). */
+    public void expireOffers() {
+        try {
+            deliveries.expireOffers();
+        } catch (RuntimeException failure) {
+            log.warn("Offer expiry failed: {}", failure.getClass().getSimpleName());
+        }
+    }
+
     public void runBatch() {
         for (int processed = 0; processed < 20; processed++) {
             Claim claim = new TransactionTemplate(transactions).execute(ignored -> claim());

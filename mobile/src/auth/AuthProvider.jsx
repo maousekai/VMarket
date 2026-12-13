@@ -10,14 +10,15 @@ const AuthContext = createContext(null)
  * ngay (refresh token con han -> vao thang app, khong phai dang nhap lai).
  */
 export function AuthProvider({ children }) {
-  const [state, setState] = useState({ status: 'loading', session: null })
+  // guest: nguoi chua dang nhap chon "Xem hang truoc" (duyet, tim, xem san pham, gian hang).
+  const [state, setState] = useState({ status: 'loading', session: null, guest: false })
 
   useEffect(() => {
     let active = true
     const apply = (token) => {
       if (!active) return
       const session = token ? sessionFromToken(token) : null
-      setState({ status: session ? 'signedIn' : 'signedOut', session })
+      setState({ status: session ? 'signedIn' : 'signedOut', session, guest: false })
     }
     const unsubscribe = onSessionChange(apply)
     ;(async () => {
@@ -42,8 +43,15 @@ export function AuthProvider({ children }) {
 
   const login = useCallback((values) => authApi.login(values), [])
   const logout = useCallback(() => authApi.logout(), [])
+  const browseAsGuest = useCallback(
+    () => setState((previous) => ({ ...previous, guest: previous.status === 'signedOut' })),
+    [],
+  )
 
-  const value = useMemo(() => ({ ...state, login, logout }), [state, login, logout])
+  const value = useMemo(
+    () => ({ ...state, login, logout, browseAsGuest }),
+    [state, login, logout, browseAsGuest],
+  )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 

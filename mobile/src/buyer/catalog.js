@@ -127,3 +127,75 @@ export const hasDelivery = (order) =>
   ['PROCESSING', 'SHIPPED', 'DELIVERED', 'DELIVERY_FAILED', 'RETURNED_TO_SELLER'].includes(
     order?.status,
   )
+
+/** Mau pill trang thai don (StatusPill). */
+export const ORDER_STATUS_TONES = Object.freeze({
+  WAITING_PAYMENT: 'warning',
+  PENDING: 'info',
+  PROCESSING: 'info',
+  SHIPPED: 'info',
+  DELIVERED: 'success',
+  COMPLETED: 'success',
+  CANCELLED: 'neutral',
+  DELIVERY_FAILED: 'danger',
+  RETURNED_TO_SELLER: 'neutral',
+})
+
+/** Tab loc trang thai o man Don hang (muc 5.8). */
+export const ORDER_FILTERS = Object.freeze([
+  { key: 'all', label: 'Tất cả', statuses: null },
+  { key: 'pay', label: 'Chờ thanh toán', statuses: ['WAITING_PAYMENT'] },
+  { key: 'confirm', label: 'Chờ xác nhận', statuses: ['PENDING'] },
+  { key: 'shipping', label: 'Đang giao', statuses: ['PROCESSING', 'SHIPPED'] },
+  { key: 'done', label: 'Đã giao', statuses: ['DELIVERED', 'COMPLETED'] },
+  {
+    key: 'closed',
+    label: 'Đã huỷ / hoàn',
+    statuses: ['CANCELLED', 'DELIVERY_FAILED', 'RETURNED_TO_SELLER'],
+  },
+])
+
+export const ORDER_STEPS = ['Đã đặt', 'Shop xác nhận', 'Đang giao', 'Đã nhận']
+
+/** Vi tri tren tien trinh 4 moc; -1 khi don da huy / hoan (khong ve tien trinh). */
+export function orderStep(status) {
+  if (['WAITING_PAYMENT', 'PENDING'].includes(status)) return 0
+  if (status === 'PROCESSING') return 1
+  if (status === 'SHIPPED') return 2
+  if (['DELIVERED', 'COMPLETED'].includes(status)) return 3
+  return -1
+}
+
+const RETURN_WINDOW_MS = 7 * 86_400_000
+
+/** Han chot tra hang: 7 ngay ke tu khi giao (backend lay updatedAt khi thieu deliveredAt). */
+export function returnDeadline(order) {
+  const delivered = Date.parse(order?.deliveredAt || order?.updatedAt || '')
+  return Number.isFinite(delivered) ? new Date(delivered + RETURN_WINDOW_MS) : null
+}
+
+/** Danh gia / tra hang chi mo khi don da giao hoac hoan thanh (backend kiem tra lai). */
+export const isDelivered = (order) => ['DELIVERED', 'COMPLETED'].includes(order?.status)
+
+export const canRequestReturn = (order, now = Date.now()) =>
+  isDelivered(order) && (returnDeadline(order)?.getTime() ?? 0) > now
+
+export const RETURN_STATUS_LABELS = Object.freeze({
+  PENDING: 'Chờ gian hàng phản hồi',
+  APPROVED: 'Gian hàng đồng ý, chờ thu hồi',
+  REJECTED: 'Gian hàng từ chối',
+  DISPUTED: 'Đang khiếu nại, chờ Admin',
+  RESOLVED: 'Đã hoàn tiền',
+  CANCELLED: 'Đã huỷ yêu cầu',
+  ADMIN_REJECTED: 'Admin bác khiếu nại',
+})
+
+export const RETURN_STATUS_TONES = Object.freeze({
+  PENDING: 'warning',
+  APPROVED: 'info',
+  REJECTED: 'danger',
+  DISPUTED: 'warning',
+  RESOLVED: 'success',
+  CANCELLED: 'neutral',
+  ADMIN_REJECTED: 'neutral',
+})

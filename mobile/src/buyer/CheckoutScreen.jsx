@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { router } from 'expo-router'
+import { useCallback, useRef, useState } from 'react'
+import { Pressable, Text, View } from 'react-native'
+import { router, useFocusEffect } from 'expo-router'
+import { MapPin, Plus, ShoppingBag } from 'lucide-react-native'
 import { getApiError } from '../api/client'
 import {
   checkoutOrders,
@@ -9,20 +11,38 @@ import {
   newIdempotencyKey,
   PAYMENT_METHOD,
 } from '../api/shopApi'
-import { Body, Button, Caption, Card, Lines, Loading, Notice, Screen } from '../components/ui'
-import BuyerNav from './BuyerNav'
+import {
+  ActionBar,
+  BottomSheet,
+  Button,
+  Card,
+  Choice,
+  EmptyState,
+  KeyValue,
+  Loading,
+  Notice,
+  Screen,
+  Section,
+} from '../components/ui'
+import { makeStyles, spacing, type, useTheme } from '../theme'
 import { formatAddress, pickAddress } from './CartScreen'
 import { formatPrice, useShopLookup } from './catalog'
-import { setCheckout, useCheckout } from './checkoutStore'
+import { getCheckout, setCheckout, useCheckout } from './checkoutStore'
+
+const newAddress = () => router.push({ pathname: '/addresses/[id]', params: { id: 'new' } })
 
 /**
- * Xac nhan dat hang (frame 3.36): dia chi giao, moi gian hang mot don rieng, tong can tra. COD xong
- * -> 3.37; VNPay -> thanh toan tung don (3.7, 3.30-3.35).
+ * Xac nhan dat hang (muc 5.6): dia chi giao ("Doi" mo bottom sheet), phuong thuc thanh toan, moi gian
+ * hang mot don rieng, tong can tra trong ActionBar. COD xong -> man thanh cong; VNPay -> thanh toan
+ * tung don.
  */
 export default function CheckoutScreen() {
+  const styles = useStyles()
+  const { colors } = useTheme()
   const checkout = useCheckout()
   const [state, setState] = useState({ loading: true, cart: null, addresses: [], error: '' })
   const [placing, setPlacing] = useState(false)
+  const [picking, setPicking] = useState(false)
   const [error, setError] = useState('')
   const [vnpayEnabled, setVnpayEnabled] = useState(false)
   const [reviewOrders, setReviewOrders] = useState(false)
@@ -43,31 +63,30 @@ export default function CheckoutScreen() {
     }
   }, [])
 
-  useEffect(() => {
-    load()
-  }, [load])
-
-  useEffect(() => {
-    if (cod) return undefined
-    let current = true
-    isVnpayEnabled()
-      .catch(() => false)
-      .then((enabled) => {
-        if (!current) return
-        if (enabled) {
-          setVnpayEnabled(true)
-        } else {
-          setError('VNPay hiện không khả dụng. Bạn có thể đặt hàng COD.')
-          setCheckout({ paymentMethod: PAYMENT_METHOD.cod })
-        }
-      })
-    return () => {
-      current = false
-    }
-  }, [cod])
+  // Doc lai khi quay ve tu man them dia chi (dia chi moi duoc chon san).
+  useFocusEffect(
+    useCallback(() => {
+      let current = true
+      load()
+      setVnpayEnabled(false)
+      isVnpayEnabled()
+        .catch(() => false)
+        .then((enabled) => {
+          if (!current) return
+          setVnpayEnabled(enabled)
+          if (!enabled && getCheckout().paymentMethod === PAYMENT_METHOD.vnpay) {
+            setCheckout({ paymentMethod: PAYMENT_METHOD.cod })
+            setError('VNPay hiện không khả dụng. Bạn có thể đặt hàng COD.')
+          }
+        })
+      return () => {
+        current = false
+      }
+    }, [load]),
+  )
 
   async function place() {
-    if (checkingVnpay || reviewOrders) return
+    if (checkingVnpay || reviewOrders || placing || !address) return
     const items = groups.flatMap((group) =>
       group.items.map((item) => ({ productId: item.productId, variantId: item.variantId || null })),
     )
@@ -94,13 +113,11 @@ export default function CheckoutScreen() {
         attempt.current = null
         setState((previous) => ({ ...previous, loading: true, cart: null }))
         await load()
-      }
-      if (apiError.code === 'VNPAY_UNAVAILABLE') {
+      } else if (apiError.code === 'VNPAY_UNAVAILABLE') {
         attempt.current = null
         setVnpayEnabled(false)
         setCheckout({ paymentMethod: PAYMENT_METHOD.cod })
-      }
-      if (
+      } else if (
         apiError.code === 'VNPAY_CHECKOUT_PARTIALLY_CREATED' ||
         apiError.code === 'CHECKOUT_PARTIALLY_CREATED'
       ) {
@@ -112,68 +129,151 @@ export default function CheckoutScreen() {
     }
   }
 
+  const footer =
+    groups.length && !checkingVnpay ? (
+      <ActionBar label="Tổng cần trả" value={formatPrice(total)}>
+        {reviewOrders ? (
+          <Button title="Kiểm tra đơn đã tạo" size="lg" onPress={() => router.replace('/orders')} />
+        ) : (
+          <Button
+            title={cod ? `Đặt ${groups.length} đơn COD` : `Đặt ${groups.length} đơn · VNPay`}
+            size="lg"
+            loading={placing}
+            disabled={!address}
+            onPress={place}
+          />
+        )}
+      </ActionBar>
+    ) : null
+
   return (
-    <Screen
-      title={checkingVnpay ? 'Đặt hàng' : cod ? 'Đặt hàng COD' : 'Đặt hàng · VNPay'}
-      footer={<BuyerNav active="cart" />}
-    >
+    <Screen title="Xác nhận đặt hàng" back="/cart" footer={footer}>
       {(state.loading || checkingVnpay) && <Loading />}
       {state.error ? <Notice tone="danger">{state.error}</Notice> : null}
+      {error ? <Notice tone="danger">{error}</Notice> : null}
       {!state.loading && !groups.length && !state.error ? (
-        <Card title="Giỏ hàng trống">
-          <Body>Không còn sản phẩm nào để đặt.</Body>
-        </Card>
+        <EmptyState
+          icon={ShoppingBag}
+          title="Giỏ hàng trống"
+          message="Không còn sản phẩm nào để đặt."
+          action={<Button title="Về trang chủ" onPress={() => router.navigate('/')} />}
+        />
       ) : null}
       {!checkingVnpay && groups.length > 0 && (
         <>
-          <Caption>
-            {cod
-              ? 'Thanh toán tiền mặt khi nhận hàng'
-              : 'Thanh toán VNPay cho từng đơn sau khi đặt'}
-          </Caption>
-          {address ? (
-            <Card title="Giao đến">
-              <Lines
-                lines={[`${address.recipientName} · ${address.phone}`, formatAddress(address)]}
+          <Section title="Giao đến">
+            {address ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Đổi địa chỉ giao: ${formatAddress(address)}`}
+                disabled={placing || reviewOrders}
+                onPress={() => setPicking(true)}
+                style={styles.address}
+              >
+                <MapPin size={20} color={colors.primary} strokeWidth={2} />
+                <View style={styles.flex}>
+                  <Text style={styles.label}>{`${address.recipientName} · ${address.phone}`}</Text>
+                  <Text style={styles.body}>{formatAddress(address)}</Text>
+                </View>
+                <Text style={styles.link}>Đổi</Text>
+              </Pressable>
+            ) : (
+              <Notice
+                tone="warning"
+                action={<Button title="Thêm địa chỉ" size="sm" icon={Plus} onPress={newAddress} />}
+              >
+                Chưa có địa chỉ nhận hàng. Thêm địa chỉ để đặt hàng.
+              </Notice>
+            )}
+          </Section>
+
+          <Section title="Phương thức thanh toán">
+            {vnpayEnabled && (
+              <Choice
+                value="VNPay"
+                description="Thanh toán từng đơn ngay sau khi đặt"
+                selected={!cod}
+                disabled={placing || reviewOrders}
+                onPress={() => setCheckout({ paymentMethod: PAYMENT_METHOD.vnpay })}
               />
+            )}
+            <Choice
+              value="Thanh toán khi nhận hàng (COD)"
+              description="Trả tiền mặt cho shipper"
+              selected={cod}
+              disabled={placing || reviewOrders}
+              onPress={() => setCheckout({ paymentMethod: PAYMENT_METHOD.cod })}
+            />
+          </Section>
+
+          <Section title={groups.length > 1 ? `${groups.length} đơn riêng` : '1 đơn'}>
+            <Card>
+              {groups.map((group, index) => (
+                <KeyValue
+                  key={group.shopId}
+                  label={shops[group.shopId]?.value?.name || `Đơn ${index + 1}`}
+                  value={formatPrice(group.subtotal)}
+                />
+              ))}
+              <KeyValue label="Phí giao" value="Miễn phí" tone="success" />
+              <View style={styles.rule} />
+              <KeyValue label="Tổng cần trả" value={formatPrice(total)} strong tone="price" />
             </Card>
-          ) : (
-            <Notice tone="warning">Chưa có địa chỉ nhận hàng.</Notice>
-          )}
-          <Card title={groups.length > 1 ? `${groups.length} đơn riêng` : '1 đơn'}>
-            <Lines
-              lines={[
-                ...groups.map(
-                  (group, index) =>
-                    `Đơn ${index + 1}${shops[group.shopId]?.value?.name ? ` (${shops[group.shopId].value.name})` : ''}: ${formatPrice(group.subtotal)} + miễn phí giao = ${formatPrice(group.subtotal)}`,
-                ),
-                `Tổng cần trả: ${formatPrice(total)}`,
-              ]}
-            />
-          </Card>
-          {error ? <Notice tone="danger">{error}</Notice> : null}
-          {reviewOrders ? (
-            <Button title="Kiểm tra đơn đã tạo" onPress={() => router.replace('/orders')} />
-          ) : (
-            <Button
-              title={
-                cod
-                  ? `Đặt ${groups.length} đơn COD`
-                  : `Đặt ${groups.length} đơn và thanh toán VNPay`
-              }
-              loading={placing}
-              disabled={!address}
-              onPress={place}
-            />
-          )}
+            <Text style={styles.note}>
+              Mỗi gian hàng giao riêng một đơn. Giá và tồn kho được kiểm tra lại khi đặt.
+            </Text>
+          </Section>
         </>
       )}
-      <Button
-        title="Quay lại giỏ hàng"
-        variant="secondary"
-        disabled={placing}
-        onPress={() => (router.canGoBack() ? router.back() : router.navigate('/cart'))}
-      />
+      {picking ? (
+        <BottomSheet
+          title="Chọn địa chỉ nhận hàng"
+          onClose={() => setPicking(false)}
+          footer={
+            <Button
+              title="Thêm địa chỉ mới"
+              variant="secondary"
+              icon={Plus}
+              onPress={() => {
+                setPicking(false)
+                newAddress()
+              }}
+            />
+          }
+        >
+          {state.addresses.map((item) => (
+            <Choice
+              key={item.id}
+              value={`${item.recipientName} · ${item.phone}`}
+              description={formatAddress(item)}
+              selected={item.id === address?.id}
+              onPress={() => {
+                setCheckout({ addressId: item.id })
+                setPicking(false)
+              }}
+            />
+          ))}
+        </BottomSheet>
+      ) : null}
     </Screen>
   )
 }
+
+const useStyles = makeStyles((colors) => ({
+  address: {
+    flexDirection: 'row',
+    gap: spacing(3),
+    alignItems: 'flex-start',
+    padding: spacing(4),
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
+    backgroundColor: colors.surface,
+  },
+  label: { ...type.label, color: colors.text },
+  body: { ...type.body, color: colors.muted },
+  link: { ...type.label, color: colors.primaryText },
+  rule: { height: 1, backgroundColor: colors.outlineVariant },
+  note: { ...type.caption, color: colors.muted },
+  flex: { flex: 1, gap: 2 },
+}))

@@ -131,9 +131,29 @@ public class DeliveryController {
             Authentication auth,
             @RequestParam(defaultValue = "active") @Pattern(regexp = "active|finished")
                     String scope,
+            @RequestParam(required = false)
+                    @Pattern(regexp = "DELIVERED|RETURN_DROPPED_OFF|RETURNED")
+                    String status,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
-        return service.assigned(auth.getName(), scope, page, size);
+        // status chi loc lich su (scope=finished).
+        return service.assigned(
+                auth.getName(), scope, "finished".equals(scope) ? status : null, page, size);
+    }
+
+    /** Nhan loi moi giao don (chuyen ASSIGNED chua nhan). */
+    @PostMapping("/shipper/assignments/{id}/accept")
+    public Map<String, Object> accept(
+            Authentication auth, @PathVariable String id, @Valid @RequestBody Revision body) {
+        return service.shipperView(service.accept(auth.getName(), id, body.expectedVersion()));
+    }
+
+    /** Tu choi loi moi: don chuyen cho shipper khac, khong moi lai nguoi nay. */
+    @PostMapping("/shipper/assignments/{id}/decline")
+    public Map<String, Object> decline(
+            Authentication auth, @PathVariable String id, @Valid @RequestBody Revision body) {
+        service.decline(auth.getName(), id, body.expectedVersion());
+        return Map.of("id", id, "declined", true);
     }
 
     @PostMapping("/shipper/assignments/{id}/pickups/{shop}")

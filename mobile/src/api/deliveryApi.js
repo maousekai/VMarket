@@ -9,6 +9,9 @@ export const TRACKING_STATUSES = Object.freeze(['PICKED_UP', 'IN_TRANSIT', 'RETU
 export const isTrackingStatus = (status) => TRACKING_STATUSES.includes(status)
 export const isTerminalStatus = (status) =>
   ['DELIVERED', 'RETURN_DROPPED_OFF', 'RETURNED'].includes(status)
+/** Loi moi giao don: he thong da chon shipper nhung shipper chua bam Nhan don. */
+export const isPendingOffer = (assignment) =>
+  assignment?.status === 'ASSIGNED' && assignment.accepted === false
 
 /** Server tu choi diem GPS cach nhau duoi 10 giay; app gui moi 15 giay (yeu cau 10-30s). */
 export const GPS_INTERVAL_MS = 15_000
@@ -25,8 +28,26 @@ function withServerClock(response) {
   return response.data
 }
 
-export const listMyAssignments = async ({ scope = 'active', page = 0, size = 20, signal } = {}) =>
-  withServerClock(await client.get(base, { params: { scope, page, size }, signal }))
+/** status (chi voi scope=finished): DELIVERED | RETURN_DROPPED_OFF | RETURNED. */
+export const listMyAssignments = async ({
+  scope = 'active',
+  status,
+  page = 0,
+  size = 20,
+  signal,
+} = {}) =>
+  withServerClock(
+    await client.get(base, {
+      params: { scope, page, size, ...(status ? { status } : {}) },
+      signal,
+    }),
+  )
+
+export const acceptAssignment = async (id, expectedVersion) =>
+  (await client.post(`${base}/${enc(id)}/accept`, { expectedVersion })).data
+
+export const declineAssignment = async (id, expectedVersion) =>
+  (await client.post(`${base}/${enc(id)}/decline`, { expectedVersion })).data
 
 export const getDelivery = async (id, signal) => (await client.get(orderUrl(id), { signal })).data
 

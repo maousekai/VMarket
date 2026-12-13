@@ -1,36 +1,9 @@
 import { useState } from 'react'
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-} from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 import { formatMoney, shortOrderId } from '../api/deliveryApi'
-import { Body, Button, Card, Field, Heading, Label, Notice, Price } from '../components/ui'
+import { BottomSheet, Body, Button, Card, Field, Label, Notice, Price } from '../components/ui'
 import { FAILURE_REASONS, MAX_ATTEMPTS } from '../deliveryStatus'
 import { makeStyles, radius, spacing, type } from '../theme'
-
-function Sheet({ onClose, children }) {
-  const styles = useStyles()
-  return (
-    <Modal transparent animationType="slide" visible onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        style={styles.backdrop}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <View style={styles.sheet} accessibilityViewIsModal>
-          {/* handled: bam nut khi ban phim dang mo thi nut nhan luon, khong chi dong ban phim. */}
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-            {children}
-          </ScrollView>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
-  )
-}
 
 /**
  * Xac nhan COD (frame 3.15): so tien can thu, luu y truoc khi xac nhan, "Da thu du" gui dung so tien
@@ -40,8 +13,7 @@ export function DeliverSheet({ assignment, busy, error, onClose, onSubmit }) {
   const cod = Number(assignment.codAmount || 0)
   const prepaid = cod === 0
   return (
-    <Sheet onClose={onClose}>
-      <Heading>{prepaid ? 'Xác nhận giao thành công' : 'Xác nhận COD'}</Heading>
+    <BottomSheet title={prepaid ? 'Xác nhận giao thành công' : 'Xác nhận COD'} onClose={onClose}>
       <Label>
         {shortOrderId(assignment.orderId)} ·{' '}
         {prepaid ? 'Đã thanh toán trước' : `COD ${formatMoney(cod)}`}
@@ -70,7 +42,7 @@ export function DeliverSheet({ assignment, busy, error, onClose, onSubmit }) {
         disabled={busy}
         onPress={onClose}
       />
-    </Sheet>
+    </BottomSheet>
   )
 }
 
@@ -82,8 +54,7 @@ export function FailSheet({ assignment, busy, error, onClose, onSubmit }) {
   const selected = FAILURE_REASONS.find((reason) => reason.code === code)
   const last = assignment.attempt >= (assignment.maxAttempts || MAX_ATTEMPTS)
   return (
-    <Sheet onClose={onClose}>
-      <Heading>Giao thất bại</Heading>
+    <BottomSheet title="Giao thất bại" onClose={onClose}>
       <Label>{`${shortOrderId(assignment.orderId)} · Lần giao ${assignment.attempt || 1}/${assignment.maxAttempts || MAX_ATTEMPTS}`}</Label>
       <Label>Lý do giao thất bại *</Label>
       <View accessibilityRole="radiogroup" style={styles.reasons}>
@@ -121,26 +92,18 @@ export function FailSheet({ assignment, busy, error, onClose, onSubmit }) {
         onPress={() => onSubmit({ reasonCode: code, ...(note.trim() && { reason: note.trim() }) })}
       />
       <Button title="Huỷ" variant="secondary" disabled={busy} onPress={onClose} />
-    </Sheet>
+    </BottomSheet>
   )
 }
 
 const useStyles = makeStyles((colors) => ({
-  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.5)' },
-  sheet: {
-    backgroundColor: colors.background,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    maxHeight: '92%',
-  },
-  content: { gap: spacing(3), padding: spacing(5), paddingBottom: spacing(8) },
   reasons: { gap: spacing(2) },
   reason: {
     minHeight: 48,
     justifyContent: 'center',
     paddingHorizontal: spacing(4),
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.outline,
     borderRadius: radius.md,
     backgroundColor: colors.surface,
   },

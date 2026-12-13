@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Linking, Text, View } from 'react-native'
 import { WebView } from 'react-native-webview'
-import { makeStyles, radius, spacing } from '../theme'
+import { makeStyles, radius, spacing, type } from '../theme'
 
 const SOURCE = {
   html: `<!doctype html>
@@ -104,8 +104,8 @@ export default function DeliveryMap({ location, deliveryPoint }) {
 
 const useStyles = makeStyles((colors) => ({
   container: { gap: spacing(2) },
-  map: { height: 240, overflow: 'hidden', borderRadius: radius.md },
-  legend: { color: colors.muted, fontSize: 13 },
+  map: { height: 260, overflow: 'hidden', borderRadius: radius.md },
+  legend: { ...type.caption, color: colors.muted },
   shipper: { color: colors.primaryText },
   dropoff: { color: colors.warning },
 }))

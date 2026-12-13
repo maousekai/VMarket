@@ -1,8 +1,16 @@
 import { useLocalSearchParams } from 'expo-router'
 import SearchScreen from '../../buyer/SearchScreen'
 
+const first = (value) => (Array.isArray(value) ? value[0] : value) || ''
+
 export default function Route() {
   const params = useLocalSearchParams()
-  const value = Array.isArray(params.q) ? params.q[0] : params.q
-  return <SearchScreen initialKeyword={value || ''} />
+  return (
+    <SearchScreen
+      initialKeyword={first(params.q)}
+      categoryId={first(params.categoryId)}
+      categoryName={first(params.category)}
+      bestSelling={first(params.sort) === 'best'}
+    />
+  )
 }

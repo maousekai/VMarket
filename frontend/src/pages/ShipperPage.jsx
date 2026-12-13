@@ -5,13 +5,17 @@ import Modal from '../components/Modal'
 import useShipperGps, { GPS_PERMISSION_LABELS } from '../hooks/useShipperGps'
 import { getApiError } from '../services/api/apiClient'
 import {
+  acceptAssignment,
   confirmPickup,
   confirmReturn,
+  declineAssignment,
   endShift,
   getShift,
+  isPendingOffer,
   isTerminalStatus,
   listMyAssignments,
   retryAssignment,
+  serverNow,
   shipperActions,
   startShift,
   updateAssignmentStatus,
@@ -43,10 +47,11 @@ const isShipperFinished = (status) => isTerminalStatus(status) || status === 'RE
 const AUTO_REFRESH_MS = 30_000
 const groupThousands = (digits) => (digits ? Number(digits).toLocaleString('vi-VN') : '')
 
+// Theo gio server (header Date): han loi moi / gio giao lai do server tinh, dong ho may co the lech.
 function useMinuteClock() {
-  const [now, setNow] = useState(() => Date.now())
+  const [now, setNow] = useState(serverNow)
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30_000)
+    const timer = setInterval(() => setNow(serverNow()), 30_000)
     return () => clearInterval(timer)
   }, [])
   return now
@@ -365,6 +370,40 @@ function FailDialog({ assignment, busy, error, onClose, onSubmit }) {
   )
 }
 
+/** Hoi lai truoc khi tu choi loi moi: don chuyen ngay cho shipper khac. */
+function DeclineDialog({ assignment, busy, error, onClose, onSubmit }) {
+  return (
+    <Modal
+      title={`Từ chối đơn ${shortOrderId(assignment.orderId)}?`}
+      description="Đơn sẽ chuyển cho shipper khác và không quay lại với bạn."
+      onClose={onClose}
+    >
+      {error && (
+        <p className="account-notice account-notice--error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="account-actions">
+        <button
+          className="account-button account-button--danger"
+          type="button"
+          disabled={busy}
+          onClick={onSubmit}
+        >
+          {busy ? 'Đang từ chối…' : 'Từ chối'}
+        </button>
+        <button
+          className="account-button account-button--secondary"
+          type="button"
+          onClick={onClose}
+        >
+          Giữ lại
+        </button>
+      </div>
+    </Modal>
+  )
+}
+
 /** Diem lay hang (ASSIGNED) hoac tra hang (RETURNING) theo tung shop. */
 function ShopStops({ assignment, busy, onPickup, onReturn }) {
   const pickups = assignment.pickups || []
@@ -422,6 +461,24 @@ function AssignmentCard({ assignment, onChanged, onStale, now }) {
   const cod = !returning && Number(assignment.codAmount) > 0
   const retryAt = assignment.earliestRetryAt ? new Date(assignment.earliestRetryAt) : null
   const retryLocked = Boolean(retryAt && retryAt.getTime() > now)
+  const pending = isPendingOffer(assignment)
+  const offerEnds =
+    pending && assignment.offerExpiresAt ? new Date(assignment.offerExpiresAt) : null
+  const offerExpired = Boolean(offerEnds && offerEnds.getTime() <= now)
+
+  async function decline() {
+    setBusy(true)
+    setError('')
+    try {
+      await declineAssignment(assignment.id, assignment.version)
+      setDialog('')
+      onStale()
+    } catch (failure) {
+      setError(getApiError(failure).message)
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function run(action) {
     setBusy(true)
@@ -432,7 +489,8 @@ function AssignmentCard({ assignment, onChanged, onStale, now }) {
     } catch (failure) {
       const apiError = getApiError(failure)
       setError(apiError.message)
-      if (apiError.code === 'STALE_DELIVERY') onStale()
+      if (['STALE_DELIVERY', 'OFFER_EXPIRED', 'OFFER_NOT_PENDING'].includes(apiError.code))
+        onStale()
     } finally {
       setBusy(false)
     }
@@ -466,9 +524,18 @@ function AssignmentCard({ assignment, onChanged, onStale, now }) {
           </span>
         </div>
         <span className={`delivery-badge delivery-badge--${assignment.status.toLowerCase()}`}>
-          {DELIVERY_STATUS_LABELS[assignment.status] || assignment.status}
+          {pending
+            ? 'Chờ bạn nhận'
+            : DELIVERY_STATUS_LABELS[assignment.status] || assignment.status}
         </span>
       </div>
+      {pending && (
+        <p className="account-notice" role="status">
+          {offerExpired
+            ? 'Lời mời đã hết hạn, đơn đang chuyển cho shipper khác.'
+            : `Nhận đơn trước ${formatDateTime(offerEnds)}. Hết giờ, đơn tự chuyển cho shipper khác trong khu.`}
+        </p>
+      )}
 
       <dl className="shipper-card__info">
         {returning ? (
@@ -541,16 +608,18 @@ function AssignmentCard({ assignment, onChanged, onStale, now }) {
         </div>
       )}
 
-      <ShopStops
-        assignment={assignment}
-        busy={busy}
-        onPickup={(shop) =>
-          run(() => confirmPickup(assignment.id, shop.shop_id, assignment.version))
-        }
-        onReturn={(shop) =>
-          run(() => confirmReturn(assignment.id, shop.shop_id, assignment.version))
-        }
-      />
+      {!pending && (
+        <ShopStops
+          assignment={assignment}
+          busy={busy}
+          onPickup={(shop) =>
+            run(() => confirmPickup(assignment.id, shop.shop_id, assignment.version))
+          }
+          onReturn={(shop) =>
+            run(() => confirmReturn(assignment.id, shop.shop_id, assignment.version))
+          }
+        />
+      )}
 
       {error && !dialog && (
         <p className="account-notice account-notice--error" role="alert">
@@ -559,6 +628,26 @@ function AssignmentCard({ assignment, onChanged, onStale, now }) {
       )}
 
       <div className="account-actions shipper-card__actions">
+        {pending && (
+          <>
+            <button
+              type="button"
+              className="account-button"
+              disabled={busy || offerExpired}
+              onClick={() => run(() => acceptAssignment(assignment.id, assignment.version))}
+            >
+              Nhận đơn
+            </button>
+            <button
+              type="button"
+              className="account-button account-button--secondary"
+              disabled={busy}
+              onClick={() => setDialog('decline')}
+            >
+              Từ chối
+            </button>
+          </>
+        )}
         {shipperActions(assignment).map((action) => {
           const locked = action.kind === 'retry' && retryLocked
           return (
@@ -600,6 +689,15 @@ function AssignmentCard({ assignment, onChanged, onStale, now }) {
           error={error}
           onClose={() => setDialog('')}
           onSubmit={(extra) => changeStatus('DELIVERED', extra)}
+        />
+      )}
+      {dialog === 'decline' && (
+        <DeclineDialog
+          assignment={assignment}
+          busy={busy}
+          error={error}
+          onClose={() => setDialog('')}
+          onSubmit={decline}
         />
       )}
       {dialog === 'fail' && (
@@ -708,8 +806,13 @@ export default function ShipperPage() {
   }
 
   const state = tab === 'active' ? active : done
+  // Loi moi chua nhan len dau de shipper kip tra loi trong 5 phut.
   const visible =
-    tab === 'active' ? active.items.filter((item) => !isShipperFinished(item.status)) : done.items
+    tab === 'active'
+      ? active.items
+          .filter((item) => !isShipperFinished(item.status))
+          .sort((a, b) => Number(isPendingOffer(b)) - Number(isPendingOffer(a)))
+      : done.items
   const activeCount = active.items.filter((item) => !isShipperFinished(item.status)).length
   const trackingCount = active.items.filter((item) =>
     ['PICKED_UP', 'IN_TRANSIT', 'RETURNING'].includes(item.status),

@@ -2,7 +2,7 @@
 // giao hang" phai mo dung man theo doi, khong bi day ve Trang chu.
 jest.unmock('expo-router')
 
-import { screen } from '@testing-library/react-native'
+import { fireEvent, screen } from '@testing-library/react-native'
 import * as SecureStore from 'expo-secure-store'
 import { renderRouter } from 'expo-router/testing-library'
 import { getDelivery, issueTrackingTicket, listMyAssignments } from './api/deliveryApi'
@@ -17,6 +17,8 @@ jest.mock('./api/deliveryApi', () => ({
 jest.mock('./api/shopApi', () => ({
   ...jest.requireActual('./api/shopApi'),
   browseProducts: jest.fn(async () => ({ content: [] })),
+  getForYou: jest.fn(async () => []),
+  listCategories: jest.fn(async () => []),
   getOrder: jest.fn(async () => null),
   getPaymentByOrder: jest.fn(async () => null),
 }))
@@ -53,11 +55,12 @@ it('opens the tracking screen from a deep link for a buyer', async () => {
   expect(getDelivery).toHaveBeenCalledWith('order-1', expect.anything())
 })
 
-it('shows the three buyer tabs on the home screen', async () => {
+it('shows the four buyer tabs on the home screen', async () => {
   signIn(['BUYER'])
   await renderRouter('./src/app', { initialUrl: '/' })
-  expect(await screen.findByText('VMarket · Đà Nẵng')).toBeTruthy()
-  for (const tab of ['Trang chủ', 'Giỏ hàng', 'Tài khoản'])
+  expect(await screen.findByText('VMarket')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Giỏ hàng' })).toBeTruthy()
+  for (const tab of ['Trang chủ', 'Danh mục', 'Đơn hàng', 'Tài khoản'])
     expect(screen.getByRole('tab', { name: tab })).toBeTruthy()
 })
 
@@ -65,12 +68,23 @@ it('shows the three shipper tabs for a shipper account', async () => {
   signIn(['SHIPPER'])
   await renderRouter('./src/app', { initialUrl: '/' })
   expect(await screen.findByText('Đơn được phân công')).toBeTruthy()
-  for (const tab of ['Đơn giao', 'Vị trí', 'Lịch sử'])
+  for (const tab of ['Đơn giao', 'Lịch sử', 'Tài khoản'])
     expect(screen.getByRole('tab', { name: tab })).toBeTruthy()
   expect(listMyAssignments).toHaveBeenCalledWith({ scope: 'active' })
 })
 
 it('sends a signed-out user to the login screen', async () => {
   await renderRouter('./src/app', { initialUrl: '/delivery/order-1' })
+  expect(await screen.findByText('Mua gần, chọn đúng.')).toBeTruthy()
+})
+
+it('lets a signed-out user browse as a guest and asks to sign in for the cart', async () => {
+  await renderRouter('./src/app', { initialUrl: '/' })
+  await fireEvent.press(await screen.findByRole('button', { name: 'Xem hàng trước' }))
+  expect(await screen.findByText('Bán chạy ở Đà Nẵng')).toBeTruthy()
+  await fireEvent.press(screen.getByRole('tab', { name: 'Đơn hàng' }))
+  expect(await screen.findByText('Đăng nhập để tiếp tục')).toBeTruthy()
+  await fireEvent.press(screen.getByRole('tab', { name: 'Trang chủ' }))
+  await fireEvent.press(await screen.findByRole('button', { name: 'Giỏ hàng' }))
   expect(await screen.findByText('Mua gần, chọn đúng.')).toBeTruthy()
 })

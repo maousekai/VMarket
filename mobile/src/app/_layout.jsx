@@ -11,7 +11,7 @@ import { Loading } from '../components/ui'
 import { ThemeProvider, useTheme } from '../theme'
 
 function RootNavigator() {
-  const { status, session } = useAuth()
+  const { status, session, guest } = useAuth()
   const { colors } = useTheme()
   useEffect(() => {
     SystemUI.setBackgroundColorAsync(colors.background).catch(() => {})
@@ -27,7 +27,9 @@ function RootNavigator() {
       <Stack.Protected guard={shipper}>
         <Stack.Screen name="(shipper)" />
       </Stack.Protected>
-      <Stack.Protected guard={signedIn && !shipper}>
+      {/* Khach (chua dang nhap, da chon "Xem hang truoc") vao duoc phan nguoi mua; (buyer)/_layout
+          chuyen ve dang nhap khi khach mo man can tai khoan. */}
+      <Stack.Protected guard={(signedIn && !shipper) || (!signedIn && guest)}>
         <Stack.Screen name="(buyer)" />
       </Stack.Protected>
       <Stack.Protected guard={!signedIn}>
@@ -44,8 +46,9 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <ThemeProvider>
         <AuthProvider>
-          {/* Header luon xanh primary nen chu thanh trang thai mau sang o ca hai che do. */}
-          <StatusBar style="light" />
+          {/* App bar nen surface: chu thanh trang thai theo che do sang / toi. Trang chu va man chao
+              (nen gradient) tu doi sang "light" khi dang hien. */}
+          <StatusBar style="auto" />
           <RootNavigator />
         </AuthProvider>
       </ThemeProvider>

@@ -3,25 +3,31 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import ShipperPage from './ShipperPage'
 import {
+  acceptAssignment,
   confirmPickup,
   confirmReturn,
+  declineAssignment,
   endShift,
   getShift,
   startShift,
   listMyAssignments,
   retryAssignment,
   sendLocations,
+  serverNow,
   updateAssignmentStatus,
 } from '../services/api/deliveryApi'
 
 vi.mock('../services/api/deliveryApi', async (importOriginal) => ({
   ...(await importOriginal()),
   listMyAssignments: vi.fn(),
+  acceptAssignment: vi.fn(),
+  declineAssignment: vi.fn(),
   updateAssignmentStatus: vi.fn(),
   retryAssignment: vi.fn(),
   confirmPickup: vi.fn(),
   confirmReturn: vi.fn(),
   sendLocations: vi.fn(),
+  serverNow: vi.fn(() => Date.now()),
   getShift: vi.fn(),
   startShift: vi.fn(),
   endShift: vi.fn(),
@@ -173,6 +179,49 @@ describe('ShipperPage', () => {
     )
     expect(item.getByText('Phường Hòa Cường, khu Hải Châu')).toBeTruthy()
     expect(item.getByText(/COD/)).toBeTruthy()
+  })
+
+  it('shows an offer without pickup until the shipper accepts it', async () => {
+    const expires = new Date(Date.now() + 4 * 60_000).toISOString()
+    active({ accepted: false, offerExpiresAt: expires })
+    acceptAssignment.mockResolvedValue(trip({ accepted: true, version: 4 }))
+    render(<ShipperPage />)
+    const item = within(await card())
+    expect(item.getByText('Chờ bạn nhận')).toBeTruthy()
+    expect(item.getByText(/Nhận đơn trước/)).toBeTruthy()
+    expect(item.queryByRole('button', { name: 'Đã lấy hàng ở shop này' })).toBeNull()
+    fireEvent.click(item.getByRole('button', { name: 'Nhận đơn' }))
+    await waitFor(() => expect(acceptAssignment).toHaveBeenCalledWith('a1', 3))
+    expect(await item.findAllByRole('button', { name: 'Đã lấy hàng ở shop này' })).toHaveLength(2)
+  })
+
+  it('keeps the offer open by server time when the browser clock runs fast', async () => {
+    // Trinh duyet nhanh 6 phut; server con 5 phut cho loi moi.
+    const server = Date.now() - 6 * 60_000
+    serverNow.mockReturnValue(server)
+    try {
+      active({ accepted: false, offerExpiresAt: new Date(server + 5 * 60_000).toISOString() })
+      render(<ShipperPage />)
+      const item = within(await card())
+      expect(item.getByRole('button', { name: 'Nhận đơn' }).disabled).toBe(false)
+    } finally {
+      serverNow.mockImplementation(() => Date.now())
+    }
+  })
+
+  it('asks before declining an offer and reloads the list', async () => {
+    active({ accepted: false, offerExpiresAt: new Date(Date.now() + 60_000).toISOString() })
+    declineAssignment.mockResolvedValue({ id: 'a1', declined: true })
+    render(<ShipperPage />)
+    const item = within(await card())
+    fireEvent.click(item.getByRole('button', { name: 'Từ chối' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(dialog.getByText('Từ chối đơn #000ABCD1?')).toBeTruthy()
+    expect(declineAssignment).not.toHaveBeenCalled()
+    listMyAssignments.mockImplementation(async () => [])
+    fireEvent.click(dialog.getByRole('button', { name: 'Từ chối' }))
+    await waitFor(() => expect(declineAssignment).toHaveBeenCalledWith('a1', 3))
+    await waitFor(() => expect(screen.queryByText(/Đơn #/)).toBeNull())
   })
 
   it('confirms pickup per shop with the current version', async () => {
