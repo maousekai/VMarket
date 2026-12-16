@@ -1,0 +1,1775 @@
+# Sinh từ springdoc (/v3/api-docs) của delivery-service + bổ sung mô tả, bảo mật.
+openapi: 3.1.0
+info:
+  title: VMarket Delivery Service API
+  version: 1.0.0
+  description: 'Giao hàng: admin quản lý shipper và phân công chuyến, seller bàn giao hàng, shipper nhận chuyến/lấy
+    hàng/giao/hoàn, theo dõi vị trí GPS và vé WebSocket `/api/delivery/ws`. Chi tiết luồng: `docs/delivery-service.md`.'
+servers:
+- url: http://localhost:8080
+  description: API Gateway (client web/mobile gọi qua đây)
+- url: http://localhost:8088
+  description: Gọi trực tiếp delivery-service (service nội bộ, debug)
+tags:
+- name: Delivery
+- name: Health
+paths:
+  /api/delivery/admin/assignments:
+    get:
+      tags:
+      - Delivery
+      summary: Admin xem danh sách chuyến giao (lọc theo trạng thái), gồm đơn chờ phân công
+      description: '**Vai trò:** ADMIN.'
+      operationId: assignments
+      security:
+      - bearerAuth: []
+      x-roles:
+      - ADMIN
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - WAITING_HANDOFF
+          - WAITING_ASSIGNMENT
+          - ASSIGNED
+          - PICKED_UP
+          - IN_TRANSIT
+          - FAILED
+          - RETURNING
+          - RETURN_DROPPED_OFF
+          - RETURNED
+          - DELIVERED
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+          minimum: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+          maximum: 100
+          minimum: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GenericObject'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/delivery/admin/assignments/{id}/assign:
+    post:
+      tags:
+      - Delivery
+      summary: Admin phân công shipper cho chuyến
+      description: '**Vai trò:** ADMIN.
+
+
+        `overrideArea: true` kèm `reason` để gán vượt khu vực; đổi người đang giữ hàng luôn cần lý do.'
+      operationId: assign
+      security:
+      - bearerAuth: []
+      x-roles:
+      - ADMIN
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Assign'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Assignment'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/delivery/admin/assignments/{id}/retry:
+    post:
+      tags:
+      - Delivery
+      summary: Admin cho giao lại chuyến thất bại (tối đa 2 lần giao lại)
+      description: '**Vai trò:** ADMIN.'
+      operationId: retry_1
+      security:
+      - bearerAuth: []
+      x-roles:
+      - ADMIN
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Revision'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShipperAssignmentView'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/delivery/admin/assignments/{id}/return:
+    post:
+      tags:
+      - Delivery
+      summary: Admin chuyển chuyến FAILED sang RETURNING (hoàn hàng về shop)
+      description: '**Vai trò:** ADMIN.'
+      operationId: returnFailed
+      security:
+      - bearerAuth: []
+      x-roles:
+      - ADMIN
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Return'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Assignment'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/delivery/admin/assignments/{id}/return-dropped-off:
+    post:
+      tags:
+      - Delivery
+      summary: Admin xác nhận hàng hoàn đã về shop (khi shipper bị khoá giữa chừng)
+      description: '**Vai trò:** ADMIN.'
+      operationId: returnDroppedOff
+      security:
+      - bearerAuth: []
+      x-roles:
+      - ADMIN
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Return'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Assignment'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/delivery/admin/shippers:
+    get:
+      tags:
+      - Delivery
+      summary: Admin xem danh sách shipper (lọc tỉnh/quận/ca), kèm số đơn và tỉ lệ thành công
+      description: '**Vai trò:** ADMIN.'
+      operationId: shippers
+      security:
+      - bearerAuth: []
+      x-roles:
+      - ADMIN
+      parameters:
+      - name: province
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+      - name: district
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+      - name: shift
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+          pattern: '|on|off'
+        description: '`on` = đang trong ca, `off` = ngoài ca, rỗng = tất cả'
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+          minimum: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+          maximum: 100
+          minimum: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GenericObject'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      tags:
+      - Delivery
+      summary: Admin tạo tài khoản + hồ sơ shipper
+      description: '**Vai trò:** ADMIN.
+
+
+        Header `Idempotency-Key` 8–64 ký tự `[A-Za-z0-9_-]`.'
+      operationId: create
+      security:
+      - bearerAuth: []
+      x-roles:
+      - ADMIN
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: '[A-Za-z0-9_-]{8,64}'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Shipper'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericObject'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/delivery/admin/shippers/{id}/activation-email:
+    post:
+      tags:
+      - Delivery
+      summary: Gửi lại email kích hoạt cho shipper chưa xác thực email
+      description: '**Vai trò:** ADMIN.'
+      operationId: resendActivation
+      security:
+      - bearerAuth: []
+      x-roles:
+      - ADMIN
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sent:
+                    type: boolean
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/delivery/admin/shippers/{id}/lock:
+    put:
+      tags:
+      - Delivery
+      summary: Admin khoá/mở khoá shipper (`{locked}`); khoá sẽ thu hồi phiên và chặn JWT cũ
+      description: '**Vai trò:** ADMIN.'
+      operationId: lock
+      security:
+      - bearerAuth: []
+      x-roles:
+      - ADMIN
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Lock'
+        required: true
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/delivery/health:
+    get:
+      tags:
+      - Health
+      summary: Kiểm tra tình trạng service
+      description: Gọi trực tiếp service thì không cần token; qua gateway vẫn cần access token.
+      operationId: health
+      security:
+      - {}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/delivery/orders/{order}:
+    get:
+      tags:
+      - Delivery
+      summary: Tình trạng giao hàng của một đơn
+      description: Buyer/Seller/Shipper phụ trách/Admin. Seller chỉ thấy item và điểm lấy hàng của shop mình (không
+        có địa chỉ, liên hệ người mua, COD).
+      operationId: detail
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: order
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericObject'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/delivery/orders/{order}/route:
+    get:
+      tags:
+      - Delivery
+      summary: Lịch sử điểm GPS của chuyến (tối đa 500 điểm/trang)
+      description: Buyer/Shipper phụ trách/Admin; seller nhận 403.
+      operationId: route
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: order
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+          minimum: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 100
+          maximum: 500
+          minimum: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GenericObject'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/delivery/orders/{order}/tracking-ticket:
+    post:
+      tags:
+      - Delivery
+      summary: Xin vé WebSocket theo dõi vị trí (dùng một lần, sống 30 giây)
+      description: Mở `webSocketUrl` (đã kèm `?ticket=`) để nhận vị trí realtime. Seller nhận 403.
+      operationId: ticket
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: order
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ticket:
+                    type: string
+                  webSocketUrl:
+                    type: string
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/delivery/seller/orders/{order}/handoff:
+    post:
+      tags:
+      - Delivery
+      summary: Seller bàn giao đơn cho đơn vị giao hàng
+      description: '**Vai trò:** SELLER.
+
+
+        Shop của seller phải ACTIVE và có item trong đơn.'
+      operationId: handoff
+      security:
+      - bearerAuth: []
+      x-roles:
+      - SELLER
+      parameters:
+      - name: order
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SellerAssignmentView'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/delivery/seller/orders/{order}/return-received:
+    post:
+      tags:
+      - Delivery
+      summary: Seller xác nhận đã nhận lại hàng hoàn (RETURN_DROPPED_OFF → RETURNED khi đủ mọi shop)
+      description: '**Vai trò:** SELLER.'
+      operationId: returnReceived
+      security:
+      - bearerAuth: []
+      x-roles:
+      - SELLER
+      parameters:
+      - name: order
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericObject'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/delivery/shipper/assignments:
+    get:
+      tags:
+      - Delivery
+      summary: Chuyến của shipper
+      description: '**Vai trò:** SHIPPER.
+
+
+        `scope=active` trả mọi chuyến còn việc (không phân trang); `scope=finished` trả lịch sử có phân trang, lọc
+        `status` ∈ DELIVERED, RETURN_DROPPED_OFF, RETURNED.'
+      operationId: assigned
+      security:
+      - bearerAuth: []
+      x-roles:
+      - SHIPPER
+      parameters:
+      - name: scope
+        in: query
+        required: false
+        schema:
+          type: string
+          default: active
+          pattern: active|finished
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          pattern: DELIVERED|RETURN_DROPPED_OFF|RETURNED
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+          minimum: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+          maximum: 100
+          minimum: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ShipperAssignmentView'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/delivery/shipper/assignments/{id}/accept:
+    post:
+      tags:
+      - Delivery
+      summary: Shipper nhận lời mời giao chuyến
+      description: '**Vai trò:** SHIPPER.'
+      operationId: accept
+      security:
+      - bearerAuth: []
+      x-roles:
+      - SHIPPER
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Revision'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShipperAssignmentView'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/delivery/shipper/assignments/{id}/decline:
+    post:
+      tags:
+      - Delivery
+      summary: Shipper từ chối lời mời; chuyến được mời shipper khác
+      description: '**Vai trò:** SHIPPER.'
+      operationId: decline
+      security:
+      - bearerAuth: []
+      x-roles:
+      - SHIPPER
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Revision'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  declined:
+                    type: boolean
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/delivery/shipper/assignments/{id}/location:
+    post:
+      tags:
+      - Delivery
+      summary: Gửi vị trí GPS cho một chuyến
+      description: '**Vai trò:** SHIPPER.'
+      operationId: location
+      security:
+      - bearerAuth: []
+      x-roles:
+      - SHIPPER
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Location'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShipperAssignmentView'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/delivery/shipper/assignments/{id}/pickups/{shop}:
+    post:
+      tags:
+      - Delivery
+      summary: Shipper xác nhận đã lấy hàng tại một shop
+      description: '**Vai trò:** SHIPPER.'
+      operationId: pickup
+      security:
+      - bearerAuth: []
+      x-roles:
+      - SHIPPER
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: shop
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Revision'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShipperAssignmentView'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/delivery/shipper/assignments/{id}/retry:
+    post:
+      tags:
+      - Delivery
+      summary: Shipper giao lại chuyến thất bại (tối đa 2 lần giao lại)
+      description: '**Vai trò:** SHIPPER.'
+      operationId: retry
+      security:
+      - bearerAuth: []
+      x-roles:
+      - SHIPPER
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Revision'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShipperAssignmentView'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/delivery/shipper/assignments/{id}/returns/{shop}:
+    post:
+      tags:
+      - Delivery
+      summary: Shipper xác nhận đã trả hàng hoàn cho một shop
+      description: '**Vai trò:** SHIPPER.'
+      operationId: returned
+      security:
+      - bearerAuth: []
+      x-roles:
+      - SHIPPER
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: shop
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Revision'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShipperAssignmentView'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/delivery/shipper/assignments/{id}/status:
+    put:
+      tags:
+      - Delivery
+      summary: Shipper cập nhật trạng thái chuyến
+      description: '**Vai trò:** SHIPPER.
+
+
+        `reason` bắt buộc khi FAILED; `codCollected` khi DELIVERED với đơn COD.'
+      operationId: status
+      security:
+      - bearerAuth: []
+      x-roles:
+      - SHIPPER
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Status'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShipperAssignmentView'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/delivery/shipper/locations:
+    post:
+      tags:
+      - Delivery
+      summary: Gửi một điểm GPS cho mọi chuyến đang chạy của shipper
+      description: '**Vai trò:** SHIPPER.'
+      operationId: locations
+      security:
+      - bearerAuth: []
+      x-roles:
+      - SHIPPER
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Location'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericObject'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/delivery/shipper/shift:
+    get:
+      tags:
+      - Delivery
+      summary: Ca làm việc hiện tại của shipper
+      description: '**Vai trò:** SHIPPER.'
+      operationId: shift
+      security:
+      - bearerAuth: []
+      x-roles:
+      - SHIPPER
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShiftView'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/delivery/shipper/shift/end:
+    post:
+      tags:
+      - Delivery
+      summary: Shipper kết thúc ca
+      description: '**Vai trò:** SHIPPER.
+
+
+        Còn chuyến chưa lấy hàng thì phải gửi `releaseUnpicked=true` để trả các chuyến đó về hàng chờ phân công.'
+      operationId: endShift
+      security:
+      - bearerAuth: []
+      x-roles:
+      - SHIPPER
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShiftEnd'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShiftView'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/delivery/shipper/shift/start:
+    post:
+      tags:
+      - Delivery
+      summary: Shipper bắt đầu ca
+      description: '**Vai trò:** SHIPPER.'
+      operationId: startShift
+      security:
+      - bearerAuth: []
+      x-roles:
+      - SHIPPER
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShiftView'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+components:
+  schemas:
+    Status:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+          - WAITING_HANDOFF
+          - WAITING_ASSIGNMENT
+          - ASSIGNED
+          - PICKED_UP
+          - IN_TRANSIT
+          - FAILED
+          - RETURNING
+          - RETURN_DROPPED_OFF
+          - RETURNED
+          - DELIVERED
+        reason:
+          type: string
+          maxLength: 255
+          minLength: 0
+        codCollected:
+          type: integer
+          format: int64
+          minimum: 0
+        expectedVersion:
+          type: integer
+          format: int64
+          minimum: 0
+        reasonCode:
+          type: string
+          maxLength: 40
+          minLength: 0
+      required:
+      - expectedVersion
+      - status
+    Lock:
+      type: object
+      properties:
+        locked:
+          type: boolean
+      required:
+      - locked
+    ShiftEnd:
+      type: object
+      properties:
+        releaseUnpicked:
+          type: boolean
+    Location:
+      type: object
+      properties:
+        latitude:
+          type: number
+          format: double
+          maximum: 90
+          minimum: -90
+        longitude:
+          type: number
+          format: double
+          maximum: 180
+          minimum: -180
+        source:
+          type: string
+          pattern: MOBILE|WEB
+      required:
+      - latitude
+      - longitude
+    Revision:
+      type: object
+      properties:
+        expectedVersion:
+          type: integer
+          format: int64
+          minimum: 0
+      required:
+      - expectedVersion
+    Account:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 320
+          minLength: 0
+        username:
+          type: string
+          minLength: 1
+          pattern: '[A-Za-z0-9_.-]{3,50}'
+        password:
+          type: string
+          maxLength: 32
+          minLength: 8
+      required:
+      - email
+      - password
+      - username
+    Shipper:
+      type: object
+      properties:
+        account:
+          $ref: '#/components/schemas/Account'
+        name:
+          type: string
+          maxLength: 100
+          minLength: 0
+        phone:
+          type: string
+          maxLength: 20
+          minLength: 0
+        province:
+          type: string
+          maxLength: 100
+          minLength: 0
+        district:
+          type: string
+          maxLength: 100
+          minLength: 0
+      required:
+      - account
+      - name
+      - phone
+      - province
+    Return:
+      type: object
+      properties:
+        expectedVersion:
+          type: integer
+          format: int64
+          minimum: 0
+        reason:
+          type: string
+          maxLength: 255
+          minLength: 0
+      required:
+      - expectedVersion
+      - reason
+    Assignment:
+      type: object
+      properties:
+        id:
+          type: string
+        orderId:
+          type: string
+        buyerId:
+          type: string
+        shipperId:
+          type: string
+        paymentMethod:
+          type: string
+        province:
+          type: string
+        district:
+          type: string
+        ward:
+          type: string
+        orderSnapshot:
+          type: string
+        status:
+          type: string
+          enum:
+          - WAITING_HANDOFF
+          - WAITING_ASSIGNMENT
+          - ASSIGNED
+          - PICKED_UP
+          - IN_TRANSIT
+          - FAILED
+          - RETURNING
+          - RETURN_DROPPED_OFF
+          - RETURNED
+          - DELIVERED
+        attempt:
+          type: integer
+          format: int32
+        codAmount:
+          type: integer
+          format: int64
+        version:
+          type: integer
+          format: int64
+        locationSequence:
+          type: integer
+          format: int64
+        trackingSequence:
+          type: integer
+          format: int64
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+        locationAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        failureReasonCode:
+          type: string
+        lastFailedAt:
+          type: string
+          format: date-time
+        needsAttention:
+          type: boolean
+        gpsSource:
+          type: string
+        gpsSourceAt:
+          type: string
+          format: date-time
+        droppedOffAt:
+          type: string
+          format: date-time
+        offeredAt:
+          type: string
+          format: date-time
+        acceptedAt:
+          type: string
+          format: date-time
+    Assign:
+      type: object
+      properties:
+        shipperId:
+          type: string
+          maxLength: 26
+          minLength: 0
+        expectedVersion:
+          type: integer
+          format: int64
+          minimum: 0
+        overrideArea:
+          type: boolean
+        reason:
+          type: string
+          maxLength: 255
+          minLength: 0
+      required:
+      - expectedVersion
+      - shipperId
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        service:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+    SellerAssignmentView:
+      type: object
+      properties:
+        id:
+          type: string
+        orderId:
+          type: string
+        status:
+          $ref: '#/components/schemas/DeliveryStatus'
+        attempt:
+          type: integer
+        version:
+          type: integer
+          format: int64
+    DeliveryStatus:
+      type: string
+      enum:
+      - WAITING_HANDOFF
+      - WAITING_ASSIGNMENT
+      - ASSIGNED
+      - PICKED_UP
+      - IN_TRANSIT
+      - FAILED
+      - RETURNING
+      - RETURN_DROPPED_OFF
+      - RETURNED
+      - DELIVERED
+    ShipperAssignmentView:
+      type: object
+      description: Chuyến giao nhìn từ phía shipper. Khi đang hoàn hàng thì `recipient` = null và `codAmount` =
+        0.
+      properties:
+        id:
+          type: string
+        orderId:
+          type: string
+        status:
+          $ref: '#/components/schemas/DeliveryStatus'
+        attempt:
+          type: integer
+        maxAttempts:
+          type: integer
+        version:
+          type: integer
+          format: int64
+          description: Dùng làm `expectedVersion` cho thao tác kế tiếp
+        paymentMethod:
+          type: string
+        codAmount:
+          type: integer
+          format: int64
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        assignedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        accepted:
+          type: boolean
+          description: false khi lời mời giao chưa được shipper nhận
+        offerExpiresAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        completedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        earliestRetryAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        ward:
+          type: string
+        zone:
+          type: string
+        gpsSource:
+          type:
+          - string
+          - 'null'
+        locationSequence:
+          type: integer
+          format: int64
+        recipient:
+          type:
+          - object
+          - 'null'
+          properties:
+            name:
+              type: string
+            phone:
+              type: string
+            address:
+              type: string
+            note:
+              type: string
+            location:
+              type:
+              - object
+              - 'null'
+              description: Toạ độ điểm giao (nếu có)
+        itemCount:
+          type: integer
+        pickups:
+          type: array
+          description: Điểm lấy hàng theo từng shop, kèm danh sách hàng cần lấy
+          items:
+            type: object
+            additionalProperties: true
+            properties:
+              shop_id:
+                type: string
+              items:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    productId:
+                      type: string
+                    variantId:
+                      type:
+                      - string
+                      - 'null'
+                    quantity:
+                      type: integer
+        failures:
+          type: array
+          items:
+            type: object
+            properties:
+              attempt:
+                type: integer
+              public_reason:
+                type: string
+              occurred_at:
+                type: string
+                format: date-time
+    ShiftView:
+      type: object
+      properties:
+        onShift:
+          type: boolean
+        shiftChangedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        unpickedTrips:
+          type: integer
+          description: Số chuyến ASSIGNED chưa lấy hàng
+        activeTrips:
+          type: integer
+          description: Số chuyến đã lấy hàng đang chạy
+    GenericObject:
+      type: object
+      additionalProperties: true
+    ErrorResponse:
+      type: object
+      description: 'Envelope lỗi chuẩn: { "error": { "code", "message", "details"? } }'
+      properties:
+        error:
+          type: object
+          required:
+          - code
+          - message
+          properties:
+            code:
+              type: string
+              examples:
+              - VALIDATION_ERROR
+            message:
+              type: string
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field:
+                    type: string
+                  message:
+                    type: string
+      required:
+      - error
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token do auth-service cấp (POST /api/auth/login). Gateway xác thực rồi chuyển header X-User-*
+        xuống service.
+    internalApiKey:
+      type: apiKey
+      in: header
+      name: X-Internal-Api-Key
+      description: Khoá nội bộ service-to-service (INTERNAL_API_KEY). Gateway luôn chặn /internal/**.

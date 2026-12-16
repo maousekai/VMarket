@@ -1,0 +1,520 @@
+# Viết tay từ mã nguồn cart-service (service chưa có springdoc).
+openapi: 3.1.0
+info:
+  title: VMarket Cart Service API
+  version: 1.0.0
+  description: Giỏ hàng nhóm theo gian hàng (FR-CART-01/02) và kiểm tra giá/tồn kho trước thanh toán (FR-CART-03).
+    Đơn giá luôn lấy từ product-service, client không gửi giá.
+servers:
+- url: http://localhost:8080
+  description: API Gateway (client web/mobile gọi qua đây)
+- url: http://localhost:8085
+  description: Gọi trực tiếp cart-service (service nội bộ, debug)
+tags:
+- name: Cart
+- name: Health
+- name: Internal - Cart
+paths:
+  /api/cart:
+    get:
+      tags:
+      - Cart
+      summary: Xem giỏ hàng, nhóm theo gian hàng kèm tạm tính
+      operationId: getCart
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags:
+      - Cart
+      summary: Xoá toàn bộ giỏ
+      operationId: clearCart
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Giỏ rỗng
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/cart/health:
+    get:
+      tags:
+      - Health
+      summary: Kiểm tra tình trạng service
+      description: Gọi trực tiếp service thì không cần token; qua gateway vẫn cần access token.
+      operationId: health
+      security:
+      - {}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/cart/items:
+    post:
+      tags:
+      - Cart
+      summary: Thêm sản phẩm vào giỏ (cùng sản phẩm + biến thể thì cộng dồn số lượng)
+      operationId: addItem
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddCartItemRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartResponse'
+        '400':
+          description: VALIDATION_ERROR / sản phẩm, biến thể không hợp lệ hoặc vượt tồn kho
+        '404':
+          description: Sản phẩm không tồn tại
+        '503':
+          description: product-service hoặc Redis không phản hồi
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/cart/items/{productId}:
+    patch:
+      tags:
+      - Cart
+      summary: Cập nhật số lượng một dòng hàng
+      operationId: updateQuantity
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/ProductId'
+      - $ref: '#/components/parameters/VariantId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCartItemRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartResponse'
+        '404':
+          description: Dòng hàng không có trong giỏ
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags:
+      - Cart
+      summary: Xoá một dòng hàng khỏi giỏ
+      operationId: removeItem
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/ProductId'
+      - $ref: '#/components/parameters/VariantId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/cart/validate:
+    post:
+      tags:
+      - Cart
+      summary: Kiểm tra giá/tồn kho mới nhất trước khi thanh toán
+      description: 'Có ghi vào giỏ (nên là POST): dòng PRICE_CHANGED được cập nhật sang giá hiện tại, dòng SHOP_CHANGED
+        được chuyển sang gian hàng thật. Mỗi thay đổi chỉ được báo ở một lần gọi; client cần giữ kết quả lần đầu
+        nếu muốn hiển thị "giá cũ → giá mới".'
+      operationId: validate
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: '`ok=true` khi không có vấn đề'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutCheckResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /internal/cart:
+    get:
+      tags:
+      - Internal - Cart
+      summary: Đọc giỏ của người dùng trong `X-User-Id` (order-service gọi khi đặt hàng)
+      description: '**Nội bộ (service-to-service):** gateway không mở route này; gọi trực tiếp `http://<cart-service>:8085`
+        kèm `X-Internal-Api-Key`.'
+      operationId: internalGetCart
+      security:
+      - internalApiKey: []
+      x-internal: true
+      parameters:
+      - $ref: '#/components/parameters/XUserId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags:
+      - Internal - Cart
+      summary: Xoá toàn bộ giỏ sau khi tạo đơn
+      description: '**Nội bộ (service-to-service):** gateway không mở route này; gọi trực tiếp `http://<cart-service>:8085`
+        kèm `X-Internal-Api-Key`.'
+      operationId: internalClearCart
+      security:
+      - internalApiKey: []
+      x-internal: true
+      parameters:
+      - $ref: '#/components/parameters/XUserId'
+      responses:
+        '200':
+          description: Giỏ rỗng
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /internal/cart/items/{productId}:
+    delete:
+      tags:
+      - Internal - Cart
+      summary: Xoá một dòng hàng đã được đặt khỏi giỏ
+      description: '**Nội bộ (service-to-service):** gateway không mở route này; gọi trực tiếp `http://<cart-service>:8085`
+        kèm `X-Internal-Api-Key`.'
+      operationId: internalRemoveItem
+      security:
+      - internalApiKey: []
+      x-internal: true
+      parameters:
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/ProductId'
+      - $ref: '#/components/parameters/VariantId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+components:
+  parameters:
+    ProductId:
+      name: productId
+      in: path
+      required: true
+      schema:
+        type: string
+    VariantId:
+      name: variantId
+      in: query
+      required: false
+      description: Biến thể; bỏ trống khi sản phẩm chỉ có một biến thể
+      schema:
+        type: string
+    XUserId:
+      name: X-User-Id
+      in: header
+      required: true
+      description: Người dùng sở hữu giỏ
+      schema:
+        type: string
+  schemas:
+    AddCartItemRequest:
+      type: object
+      required:
+      - productId
+      - shopId
+      - quantity
+      description: Không có trường giá; client cũ gửi `unitPrice` thì bị bỏ qua.
+      properties:
+        productId:
+          type: string
+          minLength: 1
+        variantId:
+          type:
+          - string
+          - 'null'
+        shopId:
+          type: string
+          minLength: 1
+          description: Gian hàng client thấy; gian hàng thật lấy theo product-service
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 999
+    UpdateCartItemRequest:
+      type: object
+      required:
+      - quantity
+      properties:
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 999
+          description: Muốn bỏ dòng hàng thì dùng DELETE
+    CartItemDto:
+      type: object
+      properties:
+        productId:
+          type: string
+        variantId:
+          type:
+          - string
+          - 'null'
+        shopId:
+          type: string
+        quantity:
+          type: integer
+        unitPrice:
+          type: number
+          description: Đơn giá snapshot lúc thêm vào giỏ
+        lineTotal:
+          type: number
+          description: unitPrice × quantity
+        addedAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    CartGroupDto:
+      type: object
+      properties:
+        shopId:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CartItemDto'
+        subtotal:
+          type: number
+    CartResponse:
+      type: object
+      properties:
+        userId:
+          type: string
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/CartGroupDto'
+        totalQuantity:
+          type: integer
+        totalAmount:
+          type: number
+        updatedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+    CheckoutIssueDto:
+      type: object
+      description: Trường null bị lược khỏi JSON.
+      properties:
+        productId:
+          type: string
+        variantId:
+          type: string
+        type:
+          type: string
+          examples:
+          - PRICE_CHANGED
+          - OUT_OF_STOCK
+          - NOT_FOUND
+          - SHOP_CHANGED
+          - SERVICE_UNAVAILABLE
+          - PRODUCT_DATA_INVALID
+        message:
+          type: string
+        cartPrice:
+          type: number
+        currentPrice:
+          type: number
+        requestedQuantity:
+          type: integer
+        availableStock:
+          type: integer
+    CheckoutCheckResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/CheckoutIssueDto'
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        service:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+    ErrorResponse:
+      type: object
+      description: 'Envelope lỗi chuẩn: { "error": { "code", "message", "details"? } }'
+      properties:
+        error:
+          type: object
+          required:
+          - code
+          - message
+          properties:
+            code:
+              type: string
+              examples:
+              - VALIDATION_ERROR
+            message:
+              type: string
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field:
+                    type: string
+                  message:
+                    type: string
+      required:
+      - error
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token do auth-service cấp (POST /api/auth/login). Gateway xác thực rồi chuyển header X-User-*
+        xuống service.
+    internalApiKey:
+      type: apiKey
+      in: header
+      name: X-Internal-Api-Key
+      description: Khoá nội bộ service-to-service (INTERNAL_API_KEY). Gateway luôn chặn /internal/**.

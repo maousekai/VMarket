@@ -1,0 +1,494 @@
+# Viết tay từ mã nguồn notification-service (service chưa có springdoc).
+openapi: 3.1.0
+info:
+  title: VMarket Notification Service API
+  version: 1.0.0
+  description: Trung tâm thông báo trong ứng dụng (FR-NOTI-01), tuỳ chọn nhận email/push theo nhóm và đăng ký thiết
+    bị nhận push FCM (FR-NOTI-03). Thông báo được tạo từ sự kiện RabbitMQ (đơn hàng, thanh toán, giao hàng, gian
+    hàng, hỗ trợ), không có API tạo thông báo.
+servers:
+- url: http://localhost:8080
+  description: API Gateway (client web/mobile gọi qua đây)
+- url: http://localhost:8090
+  description: Gọi trực tiếp notification-service (service nội bộ, debug)
+tags:
+- name: Devices
+- name: Health
+- name: Notifications
+- name: Preferences
+paths:
+  /api/notifications:
+    get:
+      tags:
+      - Notifications
+      summary: Danh sách thông báo của tôi (mới nhất trước)
+      operationId: list
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: page
+        in: query
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+      - name: size
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      - name: unreadOnly
+        in: query
+        schema:
+          type: boolean
+          default: false
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageNotificationResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/notifications/devices:
+    post:
+      tags:
+      - Devices
+      summary: Đăng ký FCM token của thiết bị đang đăng nhập
+      operationId: registerDevice
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceTokenRequest'
+      responses:
+        '204':
+          description: No Content
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+    delete:
+      tags:
+      - Devices
+      summary: Huỷ đăng ký FCM token khi đăng xuất (token nằm trong body để không lộ ở access log)
+      operationId: unregisterDevice
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceTokenDeleteRequest'
+      responses:
+        '204':
+          description: No Content
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/notifications/health:
+    get:
+      tags:
+      - Health
+      summary: Kiểm tra tình trạng service
+      description: Gọi trực tiếp service thì không cần token; qua gateway vẫn cần access token.
+      operationId: health
+      security:
+      - {}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/notifications/preferences:
+    get:
+      tags:
+      - Preferences
+      summary: Tuỳ chọn nhận email/push theo nhóm (mặc định bật hết)
+      operationId: preferences
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PreferencesResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+    put:
+      tags:
+      - Preferences
+      summary: Cập nhật tuỳ chọn nhận email/push
+      description: Thông báo trong ứng dụng luôn được lưu; chỉ email và push bị tắt theo nhóm.
+      operationId: updatePreferences
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PreferencesUpdate'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PreferencesResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/notifications/read-all:
+    patch:
+      tags:
+      - Notifications
+      summary: Đánh dấu tất cả đã đọc
+      operationId: markAllRead
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Số thông báo vừa cập nhật
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  updated:
+                    type: integer
+                    format: int64
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/notifications/unread-count:
+    get:
+      tags:
+      - Notifications
+      summary: Số thông báo chưa đọc
+      operationId: unreadCount
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count:
+                    type: integer
+                    format: int64
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/notifications/{id}/read:
+    patch:
+      tags:
+      - Notifications
+      summary: Đánh dấu một thông báo đã đọc
+      operationId: markRead
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationResponse'
+        '404':
+          description: NOTIFICATION_NOT_FOUND
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+components:
+  schemas:
+    NotificationType:
+      type: string
+      description: Client dùng để chọn icon / điều hướng
+      enum:
+      - ORDER_PLACED
+      - NEW_ORDER
+      - PAYMENT_SUCCEEDED
+      - PAYMENT_FAILED
+      - ORDER_STATUS_CHANGED
+      - ORDER_CANCELLED
+      - ORDER_DELIVERED
+      - DELIVERY_ASSIGNED
+      - DELIVERY_FAILED
+      - SHOP_APPROVED
+      - SHOP_REINSTATED
+      - SHOP_SUSPENDED
+      - PRODUCT_REMOVED
+      - PRODUCT_RESTORED
+      - RETURN_RESOLVED
+      - RETURN_REQUESTED
+      - PAYMENT_REFUNDED
+      - RETURN_DROPPED_OFF
+      - DELIVERY_NEEDS_DISPATCH
+      - SUPPORT_TICKET_REPLIED
+    NotificationCategory:
+      type: string
+      enum:
+      - ORDER
+      - PAYMENT
+      - SHOP
+      - SUPPORT
+    NotificationResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        type:
+          $ref: '#/components/schemas/NotificationType'
+        title:
+          type: string
+        message:
+          type: string
+        link:
+          type:
+          - string
+          - 'null'
+          description: Đường dẫn trong app khi bấm thông báo
+        data:
+          type: object
+          additionalProperties:
+            type: string
+        read:
+          type: boolean
+        readAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+    PageNotificationResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/NotificationResponse'
+        page:
+          type: integer
+        size:
+          type: integer
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+    PreferenceCategory:
+      type: object
+      properties:
+        key:
+          $ref: '#/components/schemas/NotificationCategory'
+        label:
+          type: string
+          examples:
+          - Đơn hàng & giao hàng
+        email:
+          type: boolean
+        push:
+          type: boolean
+    PreferencesResponse:
+      type: object
+      properties:
+        categories:
+          type: array
+          items:
+            $ref: '#/components/schemas/PreferenceCategory'
+    PreferencesUpdate:
+      type: object
+      required:
+      - categories
+      properties:
+        categories:
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            required:
+            - key
+            properties:
+              key:
+                $ref: '#/components/schemas/NotificationCategory'
+              email:
+                type: boolean
+              push:
+                type: boolean
+    DeviceTokenRequest:
+      type: object
+      required:
+      - token
+      - platform
+      properties:
+        token:
+          type: string
+          minLength: 1
+          maxLength: 4096
+        platform:
+          type: string
+          enum:
+          - ANDROID
+          - IOS
+          - WEB
+    DeviceTokenDeleteRequest:
+      type: object
+      required:
+      - token
+      properties:
+        token:
+          type: string
+          minLength: 1
+          maxLength: 4096
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        service:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+    ErrorEnvelope:
+      type: object
+      description: 'Envelope lỗi: { timestamp, status, error: { code, message }, path, fields? }'
+      required:
+      - status
+      - error
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        status:
+          type: integer
+        error:
+          type: object
+          required:
+          - code
+          - message
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+        path:
+          type: string
+        fields:
+          type: object
+          additionalProperties:
+            type: string
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token do auth-service cấp (POST /api/auth/login). Gateway xác thực rồi chuyển header X-User-*
+        xuống service.
+    internalApiKey:
+      type: apiKey
+      in: header
+      name: X-Internal-Api-Key
+      description: Khoá nội bộ service-to-service (INTERNAL_API_KEY). Gateway luôn chặn /internal/**.

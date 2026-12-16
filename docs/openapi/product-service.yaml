@@ -1,0 +1,1632 @@
+# Sinh từ springdoc (/v3/api-docs) của product-service + bổ sung mô tả, bảo mật.
+openapi: 3.1.0
+info:
+  title: VMarket Product Service API
+  version: 1.0.0
+  description: Danh mục sản phẩm (duyệt, chi tiết), quản lý sản phẩm của seller, danh mục/thương hiệu và kiểm duyệt
+    của admin, giữ chỗ tồn kho cho order-service. Endpoint snapshot cho AI Search có đặc tả riêng ở `product-search-internal.yaml`.
+servers:
+- url: http://localhost:8080
+  description: API Gateway (client web/mobile gọi qua đây)
+- url: http://localhost:8084
+  description: Gọi trực tiếp product-service (service nội bộ, debug)
+tags:
+- name: Brands
+- name: Categories
+- name: Health
+- name: Internal - Inventory
+- name: Internal - Search snapshots
+- name: Internal - Shop access
+- name: Products
+- name: Products - Media
+paths:
+  /api/products:
+    get:
+      tags:
+      - Products
+      summary: Duyệt/tìm sản phẩm đang bán (phân trang, lọc)
+      description: Chỉ trả sản phẩm hiển thị của gian hàng đang hoạt động.
+      operationId: browse
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Từ khoá theo tên
+      - name: categoryId
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Lọc theo danh mục (gồm danh mục con)
+      - name: minPrice
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+        description: Giá thấp nhất (VND)
+      - name: maxPrice
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+        description: Giá cao nhất (VND)
+      - name: minRating
+        in: query
+        required: false
+        schema:
+          type: number
+          format: double
+        description: Điểm đánh giá tối thiểu
+      - name: shopId
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Chỉ sản phẩm của một gian hàng
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          default: NEWEST
+          enum:
+          - NEWEST
+          - BEST_SELLING
+          - PRICE_ASC
+          - PRICE_DESC
+        description: Không phân biệt hoa thường; giá trị khác rơi về NEWEST
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+          minimum: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+          maximum: 100
+          minimum: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageResponseProductResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+    post:
+      tags:
+      - Products
+      summary: Seller tạo sản phẩm
+      description: '**Vai trò:** SELLER.
+
+
+        Header `Idempotency-Key` (≤128 ký tự) chống tạo trùng khi gửi lại.'
+      operationId: create
+      security:
+      - bearerAuth: []
+      x-roles:
+      - SELLER
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 128
+          minLength: 0
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductRequest'
+        required: true
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/products/admin/query:
+    post:
+      tags:
+      - Products
+      summary: Admin xem toàn bộ sản phẩm (kể cả bị ẩn)
+      description: '**Vai trò:** ADMIN.'
+      operationId: adminProducts
+      security:
+      - bearerAuth: []
+      x-roles:
+      - ADMIN
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProductResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/products/brands:
+    get:
+      tags:
+      - Brands
+      summary: Danh sách thương hiệu
+      operationId: list
+      security:
+      - {}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BrandResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+    post:
+      tags:
+      - Brands
+      summary: Admin tạo thương hiệu
+      description: '**Vai trò:** ADMIN.'
+      operationId: create_2
+      security:
+      - bearerAuth: []
+      x-roles:
+      - ADMIN
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BrandRequest'
+        required: true
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BrandResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/products/brands/admin/query:
+    post:
+      tags:
+      - Brands
+      summary: Admin xem toàn bộ thương hiệu
+      description: '**Vai trò:** ADMIN.'
+      operationId: adminList
+      security:
+      - bearerAuth: []
+      x-roles:
+      - ADMIN
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BrandResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/products/brands/{id}:
+    put:
+      tags:
+      - Brands
+      summary: Admin sửa thương hiệu
+      description: '**Vai trò:** ADMIN.'
+      operationId: update_2
+      security:
+      - bearerAuth: []
+      x-roles:
+      - ADMIN
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BrandRequest'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BrandResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+    delete:
+      tags:
+      - Brands
+      summary: Admin xoá thương hiệu
+      description: '**Vai trò:** ADMIN.'
+      operationId: delete_2
+      security:
+      - bearerAuth: []
+      x-roles:
+      - ADMIN
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: No Content
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/products/categories:
+    get:
+      tags:
+      - Categories
+      summary: Cây danh mục đang hiển thị
+      operationId: tree
+      security:
+      - {}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CategoryResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+    post:
+      tags:
+      - Categories
+      summary: Admin tạo danh mục
+      description: '**Vai trò:** ADMIN.'
+      operationId: create_1
+      security:
+      - bearerAuth: []
+      x-roles:
+      - ADMIN
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryRequest'
+        required: true
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoryResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/products/categories/admin/query:
+    post:
+      tags:
+      - Categories
+      summary: Admin xem toàn bộ cây danh mục (kể cả đang ẩn)
+      description: '**Vai trò:** ADMIN.'
+      operationId: adminTree
+      security:
+      - bearerAuth: []
+      x-roles:
+      - ADMIN
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CategoryResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/products/categories/{id}:
+    put:
+      tags:
+      - Categories
+      summary: Admin sửa danh mục
+      description: '**Vai trò:** ADMIN.'
+      operationId: update_1
+      security:
+      - bearerAuth: []
+      x-roles:
+      - ADMIN
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryRequest'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoryResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+    delete:
+      tags:
+      - Categories
+      summary: Admin xoá danh mục
+      description: '**Vai trò:** ADMIN.'
+      operationId: delete_1
+      security:
+      - bearerAuth: []
+      x-roles:
+      - ADMIN
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: No Content
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/products/categories/{id}/visibility:
+    patch:
+      tags:
+      - Categories
+      summary: Admin ẩn/hiện danh mục (`{active}`)
+      description: '**Vai trò:** ADMIN.'
+      operationId: visibility
+      security:
+      - bearerAuth: []
+      x-roles:
+      - ADMIN
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VisibilityRequest'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoryResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/products/health:
+    get:
+      tags:
+      - Health
+      summary: Kiểm tra tình trạng service
+      operationId: health
+      security:
+      - {}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/products/internal/search-snapshots:
+    get:
+      tags:
+      - Internal - Search snapshots
+      summary: Xuất snapshot sản phẩm theo trang cho AI Search reindex (xem product-search-internal.yaml)
+      description: '**Nội bộ (service-to-service):** gateway không mở route này; gọi trực tiếp `http://<product-service>:8084`
+        kèm `X-Internal-Api-Key`.'
+      operationId: page
+      security:
+      - internalApiKey: []
+      x-internal: true
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 100
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/products/internal/search-snapshots/{id}:
+    get:
+      tags:
+      - Internal - Search snapshots
+      summary: Snapshot một sản phẩm cho AI Search (xem product-search-internal.yaml)
+      description: '**Nội bộ (service-to-service):** gateway không mở route này; gọi trực tiếp `http://<product-service>:8084`
+        kèm `X-Internal-Api-Key`.'
+      operationId: get
+      security:
+      - internalApiKey: []
+      x-internal: true
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/products/internal/shop-access/reconcile:
+    post:
+      tags:
+      - Internal - Shop access
+      summary: Đồng bộ trạng thái gian hàng (ẩn/hiện sản phẩm khi shop bị đình chỉ)
+      description: '**Nội bộ (service-to-service):** gateway không mở route này; gọi trực tiếp `http://<product-service>:8084`
+        kèm `X-Internal-Api-Key`.'
+      operationId: reconcile
+      security:
+      - internalApiKey: []
+      x-internal: true
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShopAccessSyncRequest'
+        required: true
+      responses:
+        '204':
+          description: No Content
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/products/inventory/reservations:
+    post:
+      tags:
+      - Internal - Inventory
+      summary: Giữ chỗ tồn kho cho đơn mới (order-service gọi khi đặt hàng)
+      description: '**Nội bộ (service-to-service):** gateway không mở route này; gọi trực tiếp `http://<product-service>:8084`
+        kèm `X-Internal-Api-Key`.'
+      operationId: reserve
+      security:
+      - internalApiKey: []
+      x-internal: true
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryRequest'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/products/inventory/reservations/{orderId}:
+    delete:
+      tags:
+      - Internal - Inventory
+      summary: Trả lại tồn kho đã giữ chỗ (đơn huỷ / thanh toán thất bại)
+      description: '**Nội bộ (service-to-service):** gateway không mở route này; gọi trực tiếp `http://<product-service>:8084`
+        kèm `X-Internal-Api-Key`.'
+      operationId: release
+      security:
+      - internalApiKey: []
+      x-internal: true
+      parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/products/inventory/reservations/{orderId}/confirm:
+    post:
+      tags:
+      - Internal - Inventory
+      summary: Xác nhận trừ tồn kho đã giữ chỗ của đơn
+      description: '**Nội bộ (service-to-service):** gateway không mở route này; gọi trực tiếp `http://<product-service>:8084`
+        kèm `X-Internal-Api-Key`.'
+      operationId: confirm
+      security:
+      - internalApiKey: []
+      x-internal: true
+      parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/products/seller/media:
+    post:
+      tags:
+      - Products - Media
+      summary: Seller tải ảnh sản phẩm lên kho media (multipart `file`)
+      description: '**Vai trò:** SELLER.
+
+
+        Ảnh được thu nhỏ về tối đa 1200×1200 JPEG. Trả URL để gửi kèm imageUrls khi lưu sản phẩm.'
+      operationId: upload
+      security:
+      - bearerAuth: []
+      x-roles:
+      - SELLER
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+              required:
+              - file
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaUploadResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+    delete:
+      tags:
+      - Products - Media
+      summary: Seller xoá ảnh sản phẩm đã tải lên (theo `url`)
+      description: '**Vai trò:** SELLER.
+
+
+        Chỉ xoá được ảnh của chính seller; ảnh đang gắn với sản phẩm trả 409 MEDIA_IN_USE.'
+      operationId: delete_3
+      security:
+      - bearerAuth: []
+      x-roles:
+      - SELLER
+      parameters:
+      - name: url
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: No Content
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/products/seller/query:
+    post:
+      tags:
+      - Products
+      summary: Danh sách sản phẩm của gian hàng seller (mọi trạng thái)
+      description: '**Vai trò:** SELLER.'
+      operationId: sellerProducts
+      security:
+      - bearerAuth: []
+      x-roles:
+      - SELLER
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProductResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/products/{id}:
+    get:
+      tags:
+      - Products
+      summary: Chi tiết sản phẩm kèm sản phẩm tương tự
+      operationId: detail
+      security:
+      - {}
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductDetailResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+    put:
+      tags:
+      - Products
+      summary: Seller cập nhật sản phẩm của gian hàng mình
+      description: '**Vai trò:** SELLER.'
+      operationId: update
+      security:
+      - bearerAuth: []
+      x-roles:
+      - SELLER
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 128
+          minLength: 0
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductRequest'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+    delete:
+      tags:
+      - Products
+      summary: Seller xoá sản phẩm của gian hàng mình
+      description: '**Vai trò:** SELLER.'
+      operationId: delete
+      security:
+      - bearerAuth: []
+      x-roles:
+      - SELLER
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 128
+          minLength: 0
+      responses:
+        '204':
+          description: No Content
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/products/{id}/moderation:
+    patch:
+      tags:
+      - Products
+      summary: Admin gỡ/khôi phục sản phẩm vi phạm (kèm lý do)
+      description: '**Vai trò:** ADMIN.'
+      operationId: moderate
+      security:
+      - bearerAuth: []
+      x-roles:
+      - ADMIN
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 128
+          minLength: 0
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModerationRequest'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/products/{id}/moderation/resubmit:
+    post:
+      tags:
+      - Products
+      summary: Seller gửi lại sản phẩm bị gỡ để admin xét duyệt
+      description: '**Vai trò:** SELLER.'
+      operationId: resubmitModeration
+      security:
+      - bearerAuth: []
+      x-roles:
+      - SELLER
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 128
+          minLength: 0
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+components:
+  schemas:
+    ProductRequest:
+      type: object
+      properties:
+        shopId:
+          type: string
+          minLength: 1
+        name:
+          type: string
+          maxLength: 200
+          minLength: 0
+        description:
+          type: string
+          maxLength: 10000
+          minLength: 0
+        imageUrls:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          maxItems: 9
+          minItems: 0
+        categoryId:
+          type: string
+          minLength: 1
+        brandId:
+          type: string
+        status:
+          type: string
+          enum:
+          - DRAFT
+          - ACTIVE
+          - HIDDEN
+        currency:
+          type: string
+          minLength: 1
+          pattern: VND
+        variants:
+          type: array
+          items:
+            $ref: '#/components/schemas/VariantRequest'
+          minItems: 1
+      required:
+      - categoryId
+      - currency
+      - description
+      - imageUrls
+      - name
+      - shopId
+      - status
+      - variants
+    VariantRequest:
+      type: object
+      properties:
+        id:
+          type: string
+        sku:
+          type: string
+          maxLength: 100
+          minLength: 0
+        attributes:
+          type: object
+          additionalProperties:
+            type: string
+        price:
+          type: integer
+          format: int64
+          minimum: 0
+        stock:
+          type: integer
+          format: int64
+          minimum: 0
+      required:
+      - attributes
+      - sku
+    ProductResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        shopId:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        imageUrls:
+          type: array
+          items:
+            type: string
+        categoryId:
+          type: string
+        brandId:
+          type: string
+        status:
+          type: string
+          enum:
+          - DRAFT
+          - ACTIVE
+          - HIDDEN
+        currency:
+          type: string
+        variants:
+          type: array
+          items:
+            $ref: '#/components/schemas/VariantResponse'
+        minPrice:
+          type: integer
+          format: int64
+        maxPrice:
+          type: integer
+          format: int64
+        availableStock:
+          type: integer
+          format: int64
+        ratingAverage:
+          type: number
+          format: double
+        ratingCount:
+          type: integer
+          format: int64
+        soldCount:
+          type: integer
+          format: int64
+        moderationRemoved:
+          type: boolean
+        moderationReason:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    VariantResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        sku:
+          type: string
+        attributes:
+          type: object
+          additionalProperties:
+            type: string
+        price:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        stock:
+          type: integer
+          format: int64
+        reservedStock:
+          type: integer
+          format: int64
+        availableStock:
+          type: integer
+          format: int64
+        soldCount:
+          type: integer
+          format: int64
+    CategoryRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 120
+          minLength: 0
+        parentId:
+          type: string
+        sortOrder:
+          type: integer
+          format: int32
+          minimum: 0
+        active:
+          type: boolean
+      required:
+      - name
+    CategoryResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        slug:
+          type: string
+        parentId:
+          type: string
+        active:
+          type: boolean
+        sortOrder:
+          type: integer
+          format: int32
+        children:
+          type: array
+          items:
+            $ref: '#/components/schemas/CategoryResponse'
+    BrandRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 120
+          minLength: 0
+        active:
+          type: boolean
+      required:
+      - name
+    BrandResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        slug:
+          type: string
+        active:
+          type: boolean
+    MediaUploadResponse:
+      type: object
+      properties:
+        url:
+          type: string
+    InventoryItem:
+      type: object
+      properties:
+        productId:
+          type: string
+          minLength: 1
+        variantId:
+          type: string
+          minLength: 1
+        quantity:
+          type: integer
+          format: int32
+          minimum: 1
+      required:
+      - productId
+      - variantId
+    InventoryRequest:
+      type: object
+      properties:
+        orderId:
+          type: string
+          minLength: 1
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryItem'
+          minItems: 1
+      required:
+      - items
+      - orderId
+    InventoryResponse:
+      type: object
+      properties:
+        orderId:
+          type: string
+        status:
+          type: string
+          enum:
+          - PENDING_CONFIRM
+          - PENDING_RELEASE
+          - RESERVED
+          - CONFIRMED
+          - RELEASED
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryItem'
+    ShopAccessSnapshot:
+      type: object
+      properties:
+        shopId:
+          type: string
+          minLength: 1
+        sellerId:
+          type: string
+          minLength: 1
+        active:
+          type: boolean
+        updatedAt:
+          type: string
+          format: date-time
+        shopName:
+          type: string
+          maxLength: 200
+          minLength: 0
+      required:
+      - sellerId
+      - shopId
+      - updatedAt
+    ShopAccessSyncRequest:
+      type: object
+      properties:
+        shops:
+          type: array
+          items:
+            $ref: '#/components/schemas/ShopAccessSnapshot'
+          maxItems: 500
+          minItems: 0
+      required:
+      - shops
+    ModerationRequest:
+      type: object
+      properties:
+        removed:
+          type: boolean
+        reason:
+          type: string
+          maxLength: 1000
+          minLength: 0
+    VisibilityRequest:
+      type: object
+      properties:
+        active:
+          type: boolean
+    PageResponseProductResponse:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductResponse'
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    ProductDetailResponse:
+      type: object
+      properties:
+        product:
+          $ref: '#/components/schemas/ProductResponse'
+        similarProducts:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductResponse'
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        service:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+    ErrorEnvelope:
+      type: object
+      description: 'Envelope lỗi: { timestamp, status, error: { code, message }, path, fields? }'
+      required:
+      - status
+      - error
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        status:
+          type: integer
+        error:
+          type: object
+          required:
+          - code
+          - message
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+        path:
+          type: string
+        fields:
+          type: object
+          additionalProperties:
+            type: string
+          description: Lỗi theo từng trường khi validate
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token do auth-service cấp (POST /api/auth/login). Gateway xác thực rồi chuyển header X-User-*
+        xuống service.
+    internalApiKey:
+      type: apiKey
+      in: header
+      name: X-Internal-Api-Key
+      description: Khoá nội bộ service-to-service (INTERNAL_API_KEY). Gateway luôn chặn /internal/**.
