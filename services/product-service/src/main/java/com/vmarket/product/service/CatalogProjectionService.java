@@ -9,9 +9,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
 
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
+import org.bson.types.ObjectId;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 
 import com.vmarket.product.model.Category;
@@ -22,11 +24,28 @@ import com.vmarket.product.repository.ProductRepository;
 /** Maintains materialized category/shop/derived projections in bounded read batches. */
 @Service
 public class CatalogProjectionService {
-	private static final int BATCH_SIZE = 100;
+	private static final Limit BATCH = Limit.of(100);
+	/**
+	 * Mốc đầu của từng kiểu _id, theo thứ tự sắp xếp của Mongo (chuỗi trước ObjectId). Mongo không so
+	 * sánh khác kiểu nên duyệt id chuỗi cũ trước rồi tới ObjectId.
+	 */
+	private static final List<Object> FIRST_IDS = List.of("", new ObjectId(new byte[12]));
 
-	/** Cập nhật không đổi shopId/categoryId/deletedAt nên tập kết quả ổn định giữa các trang. */
-	private static PageRequest batch(int page) {
-		return PageRequest.of(page, BATCH_SIZE, Sort.by("id"));
+	/**
+	 * Duyệt theo cursor "_id > id cuối của batch trước" thay vì offset: sản phẩm bị xoá hay đổi giữa
+	 * hai batch không làm lệch trang nên không bỏ sót sản phẩm phía sau.
+	 */
+	static void forEachBatch(BiFunction<Object, Limit, List<Product>> query, Consumer<List<Product>> handle) {
+		for (Object first : FIRST_IDS) {
+			Object afterId = first;
+			while (true) {
+				List<Product> batch = query.apply(afterId, BATCH);
+				if (batch.isEmpty()) break;
+				handle.accept(batch);
+				String last = batch.get(batch.size() - 1).getId();
+				afterId = first instanceof ObjectId ? new ObjectId(last) : last;
+			}
+		}
 	}
 
 	private final CategoryRepository categoryRepository;
@@ -81,24 +100,18 @@ public class CatalogProjectionService {
 	}
 
 	public void synchronizeShopProducts(String shopId, boolean active) {
-		for (int page = 0; ; page++) {
-			List<Product> batch = productRepository
-					.findByShopIdAndDeletedAtIsNull(shopId, batch(page));
-			if (batch.isEmpty()) return;
+		forEachBatch((afterId, limit) -> productRepository.findShopBatchAfter(shopId, afterId, limit), batch -> {
 			List<Product> changed = new ArrayList<>();
 			for (Product product : batch) {
 				if (applyShopState(product, active)) changed.add(product);
 			}
 			batchWriter.saveAndPublish(changed);
-		}
+		});
 	}
 
 	public void synchronizeAllProducts() {
-		for (int page = 0; ; page++) {
+		forEachBatch(productRepository::findBatchAfter, batch -> {
 			Map<String, CategoryProjection> categories = new HashMap<>();
-			List<Product> batch = productRepository
-					.findByDeletedAtIsNull(batch(page));
-			if (batch.isEmpty()) return;
 			List<Product> changed = new ArrayList<>();
 			for (Product product : batch) {
 				Long oldMin = product.getMinPrice();
@@ -113,7 +126,7 @@ public class CatalogProjectionService {
 				}
 			}
 			batchWriter.saveAndPublish(changed);
-		}
+		});
 	}
 
 	private boolean refreshCategory(Product product, Map<String, CategoryProjection> categories) {
@@ -134,17 +147,15 @@ public class CatalogProjectionService {
 	}
 
 	private void synchronizeCategoryProducts(String categoryId) {
-		for (int page = 0; ; page++) {
-			Map<String, CategoryProjection> categories = new HashMap<>();
-			List<Product> batch = productRepository
-					.findByCategoryIdAndDeletedAtIsNull(categoryId, batch(page));
-			if (batch.isEmpty()) return;
-			List<Product> changed = new ArrayList<>();
-			for (Product product : batch) {
-				if (refreshCategory(product, categories)) changed.add(product);
-			}
-			batchWriter.saveAndPublish(changed);
-		}
+		forEachBatch((afterId, limit) -> productRepository.findCategoryBatchAfter(categoryId, afterId, limit),
+				batch -> {
+					Map<String, CategoryProjection> categories = new HashMap<>();
+					List<Product> changed = new ArrayList<>();
+					for (Product product : batch) {
+						if (refreshCategory(product, categories)) changed.add(product);
+					}
+					batchWriter.saveAndPublish(changed);
+				});
 	}
 
 	public record CategoryProjection(List<String> path, boolean visible) {

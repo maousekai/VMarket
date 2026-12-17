@@ -1,6 +1,8 @@
 package com.vmarket.product;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -9,13 +11,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+import org.bson.types.ObjectId;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 
 import com.vmarket.product.model.Category;
 import com.vmarket.product.model.Product;
@@ -34,8 +35,9 @@ class CatalogProjectionServiceTest {
 	@Mock CatalogProjectionBatchWriter writer;
 	private CatalogProjectionService service;
 
-	private static PageRequest page(int number) {
-		return PageRequest.of(number, 100, Sort.by("id"));
+	/** Repository gia: chi lan doc dau tien (mot chuoi rong) tra san pham, cac cursor sau rong. */
+	private static List<Product> firstBatch(Object afterId, Product... products) {
+		return "".equals(afterId) ? List.of(products) : List.of();
 	}
 
 	@BeforeEach
@@ -67,12 +69,9 @@ class CatalogProjectionServiceTest {
 		when(categoryRepository.findByParentId("child")).thenReturn(List.of());
 		when(categoryRepository.findById("child")).thenReturn(Optional.of(child));
 		when(categoryRepository.findById("root")).thenReturn(Optional.of(root));
-		when(productRepository.findByCategoryIdAndDeletedAtIsNull(
-				"root", page(0))).thenReturn(List.of());
-		when(productRepository.findByCategoryIdAndDeletedAtIsNull(
-				"child", page(0))).thenReturn(List.of(product));
-		when(productRepository.findByCategoryIdAndDeletedAtIsNull(
-				"child", page(1))).thenReturn(List.of());
+		when(productRepository.findCategoryBatchAfter(eq("root"), any(), any())).thenReturn(List.of());
+		when(productRepository.findCategoryBatchAfter(eq("child"), any(), any()))
+				.thenAnswer(call -> firstBatch(call.getArgument(1), product));
 
 		service.synchronizeCategorySubtree("root");
 
@@ -84,10 +83,8 @@ class CatalogProjectionServiceTest {
 	@Test
 	void shopSuspensionAndModerationRestoreKeepOriginalStatus() {
 		Product product = product("p1", ProductStatus.ACTIVE);
-		when(productRepository.findByShopIdAndDeletedAtIsNull(
-				"shop-1", page(0))).thenReturn(List.of(product));
-		when(productRepository.findByShopIdAndDeletedAtIsNull(
-				"shop-1", page(1))).thenReturn(List.of());
+		when(productRepository.findShopBatchAfter(eq("shop-1"), any(), any()))
+				.thenAnswer(call -> firstBatch(call.getArgument(1), product));
 
 		service.synchronizeShopProducts("shop-1", false);
 		product.setModerationRemoved(true);
@@ -108,10 +105,8 @@ class CatalogProjectionServiceTest {
 		product.setStatusBeforeShopSuspension(ProductStatus.ACTIVE);
 		product.setModerationRemoved(true);
 		product.setStatusBeforeModeration(ProductStatus.HIDDEN);
-		when(productRepository.findByShopIdAndDeletedAtIsNull(
-				"shop-1", page(0))).thenReturn(List.of(product));
-		when(productRepository.findByShopIdAndDeletedAtIsNull(
-				"shop-1", page(1))).thenReturn(List.of());
+		when(productRepository.findShopBatchAfter(eq("shop-1"), any(), any()))
+				.thenAnswer(call -> firstBatch(call.getArgument(1), product));
 
 		service.synchronizeShopProducts("shop-1", true);
 
@@ -127,16 +122,36 @@ class CatalogProjectionServiceTest {
 		product.setMaxPrice(null);
 		product.setAvailableStock(0);
 		when(categoryRepository.findById("root")).thenReturn(Optional.of(category("root", null, true)));
-		when(productRepository.findByDeletedAtIsNull(page(0)))
-				.thenReturn(List.of(product));
-		when(productRepository.findByDeletedAtIsNull(page(1)))
-				.thenReturn(List.of());
+		when(productRepository.findBatchAfter(any(), any()))
+				.thenAnswer(call -> firstBatch(call.getArgument(0), product));
 
 		service.synchronizeAllProducts();
 
 		assertThat(product.getMinPrice()).isEqualTo(10L);
 		assertThat(product.getAvailableStock()).isEqualTo(8);
 		verify(writer).saveAndPublish(List.of(product));
+	}
+
+	@Test
+	void batchesFollowTheLastIdAndCoverLegacyStringAndObjectIdProducts() {
+		ObjectId objectId = new ObjectId();
+		Product legacy = product("legacy-a", ProductStatus.ACTIVE);
+		Product created = product(objectId.toHexString(), ProductStatus.ACTIVE);
+		List<Object> cursors = new ArrayList<>();
+		when(productRepository.findShopBatchAfter(eq("shop-1"), any(), any())).thenAnswer(call -> {
+			Object afterId = call.getArgument(1);
+			cursors.add(afterId);
+			if ("".equals(afterId)) return List.of(legacy);
+			if (new ObjectId(new byte[12]).equals(afterId)) return List.of(created);
+			return List.of();
+		});
+
+		service.synchronizeShopProducts("shop-1", false);
+
+		// Cursor la id cuoi cua batch truoc, dung kieu BSON (chuoi roi ObjectId), khong dung offset.
+		assertThat(cursors).containsExactly("", "legacy-a", new ObjectId(new byte[12]), objectId);
+		assertThat(legacy.isShopSuspended()).isTrue();
+		assertThat(created.isShopSuspended()).isTrue();
 	}
 
 	private Category category(String id, String parentId, boolean active) {

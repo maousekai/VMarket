@@ -90,6 +90,10 @@ class ProductInfrastructureIntegrationTest {
 	@Autowired org.springframework.data.mongodb.core.MongoTemplate mongo;
 	@Autowired com.vmarket.product.controller.SearchSnapshotController snapshots;
 	@Autowired com.vmarket.product.service.ShopAccessService shopAccessService;
+	@Autowired com.vmarket.product.repository.CategoryRepository categoryRepository;
+	@Autowired com.vmarket.product.service.ProductDerivedFields derivedFields;
+	@Autowired com.vmarket.product.event.ProductEventPublisher productEventPublisher;
+	@Autowired com.vmarket.product.event.ProductEventFactory productEventFactory;
 
 	@BeforeEach
 	void cleanData() {
@@ -262,6 +266,39 @@ class ProductInfrastructureIntegrationTest {
 			assertThat(product.isShopSuspended()).isTrue();
 			assertThat(product.isCatalogVisible()).isFalse();
 		});
+	}
+
+	@Test
+	void hidingCategoryReachesEveryProductWhenOneIsDeletedBetweenBatches() {
+		String categoryId = categoryRepository.save(new com.vmarket.product.model.Category(null, "Danh mục ẩn IT",
+				"it-hidden-" + java.util.UUID.randomUUID(), null, false, 0, Instant.now(), Instant.now())).getId();
+		List<String> ids = new ArrayList<>();
+		for (int i = 0; i < 101; i++) {
+			Product product = product();
+			product.setId(null); // ObjectId, tang dan theo thu tu tao
+			product.setCategoryId(categoryId);
+			ids.add(productRepository.save(product).getId());
+		}
+		AtomicInteger batches = new AtomicInteger();
+		var writer = new com.vmarket.product.service.CatalogProjectionBatchWriter(productRepository,
+				productEventPublisher, productEventFactory) {
+			@Override
+			public void saveAndPublish(List<Product> products) {
+				transactions.executeWithoutResult(status -> super.saveAndPublish(products));
+				if (batches.incrementAndGet() > 1) return;
+				// Seller xoa mot san pham vua xu ly, xen giua batch 1 va batch 2.
+				Product removed = productRepository.findById(ids.get(0)).orElseThrow();
+				removed.setDeletedAt(Instant.now());
+				productRepository.save(removed);
+			}
+		};
+
+		new com.vmarket.product.service.CatalogProjectionService(categoryRepository, productRepository,
+				derivedFields, writer).synchronizeCategorySubtree(categoryId);
+
+		assertThat(batches).hasValue(2);
+		assertThat(productRepository.findAllById(ids.subList(1, 101)))
+				.hasSize(100).allSatisfy(product -> assertThat(product.isCategoryVisible()).isFalse());
 	}
 
 	private Product product() {
