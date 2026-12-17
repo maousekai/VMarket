@@ -23,6 +23,10 @@ management:
         include: health,info,prometheus
 
 app:
+  events:
+    listen: true
+    queue: cart.events
+    bindings: [CartItemsPurchased]
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:5174,http://localhost:3000}
   cart:

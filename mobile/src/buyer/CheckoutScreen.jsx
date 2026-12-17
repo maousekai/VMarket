@@ -6,6 +6,7 @@ import { getApiError } from '../api/client'
 import {
   checkoutOrders,
   getCart,
+  isVnpayEnabled,
   listMyAddresses,
   newIdempotencyKey,
   PAYMENT_METHOD,
@@ -26,7 +27,7 @@ import {
 import { makeStyles, spacing, type, useTheme } from '../theme'
 import { formatAddress, pickAddress } from './CartScreen'
 import { formatPrice, useShopLookup } from './catalog'
-import { setCheckout, useCheckout } from './checkoutStore'
+import { getCheckout, setCheckout, useCheckout } from './checkoutStore'
 
 const newAddress = () => router.push({ pathname: '/addresses/[id]', params: { id: 'new' } })
 
@@ -43,11 +44,14 @@ export default function CheckoutScreen() {
   const [placing, setPlacing] = useState(false)
   const [picking, setPicking] = useState(false)
   const [error, setError] = useState('')
+  const [vnpayEnabled, setVnpayEnabled] = useState(false)
+  const [reviewOrders, setReviewOrders] = useState(false)
   const attempt = useRef(null)
   const groups = state.cart?.groups || []
   const shops = useShopLookup(groups.map((group) => group.shopId))
   const address = pickAddress(state.addresses, checkout.addressId)
   const cod = checkout.paymentMethod === PAYMENT_METHOD.cod
+  const checkingVnpay = !cod && !vnpayEnabled
   const total = groups.reduce((sum, group) => sum + Number(group.subtotal || 0), 0)
 
   const load = useCallback(async () => {
@@ -62,11 +66,27 @@ export default function CheckoutScreen() {
   // Doc lai khi quay ve tu man them dia chi (dia chi moi duoc chon san).
   useFocusEffect(
     useCallback(() => {
+      let current = true
       load()
+      setVnpayEnabled(false)
+      isVnpayEnabled()
+        .catch(() => false)
+        .then((enabled) => {
+          if (!current) return
+          setVnpayEnabled(enabled)
+          if (!enabled && getCheckout().paymentMethod === PAYMENT_METHOD.vnpay) {
+            setCheckout({ paymentMethod: PAYMENT_METHOD.cod })
+            setError('VNPay hiện không khả dụng. Bạn có thể đặt hàng COD.')
+          }
+        })
+      return () => {
+        current = false
+      }
     }, [load]),
   )
 
   async function place() {
+    if (checkingVnpay || reviewOrders || placing || !address) return
     const items = groups.flatMap((group) =>
       group.items.map((item) => ({ productId: item.productId, variantId: item.variantId || null })),
     )
@@ -88,28 +108,49 @@ export default function CheckoutScreen() {
           params: { orderId: ids[0], queue: ids.join(',') },
         })
     } catch (failure) {
-      setError(getApiError(failure).message)
+      const apiError = getApiError(failure)
+      if (apiError.code === 'CART_CHANGED') {
+        attempt.current = null
+        setState((previous) => ({ ...previous, loading: true, cart: null }))
+        await load()
+      } else if (apiError.code === 'VNPAY_UNAVAILABLE') {
+        attempt.current = null
+        setVnpayEnabled(false)
+        setCheckout({ paymentMethod: PAYMENT_METHOD.cod })
+      } else if (
+        apiError.code === 'VNPAY_CHECKOUT_PARTIALLY_CREATED' ||
+        apiError.code === 'CHECKOUT_PARTIALLY_CREATED'
+      ) {
+        setReviewOrders(true)
+      }
+      setError(apiError.message)
     } finally {
       setPlacing(false)
     }
   }
 
-  const footer = groups.length ? (
-    <ActionBar label="Tổng cần trả" value={formatPrice(total)}>
-      <Button
-        title={cod ? `Đặt ${groups.length} đơn COD` : `Đặt ${groups.length} đơn · VNPay`}
-        size="lg"
-        loading={placing}
-        disabled={!address}
-        onPress={place}
-      />
-    </ActionBar>
-  ) : null
+  const footer =
+    groups.length && !checkingVnpay ? (
+      <ActionBar label="Tổng cần trả" value={formatPrice(total)}>
+        {reviewOrders ? (
+          <Button title="Kiểm tra đơn đã tạo" size="lg" onPress={() => router.replace('/orders')} />
+        ) : (
+          <Button
+            title={cod ? `Đặt ${groups.length} đơn COD` : `Đặt ${groups.length} đơn · VNPay`}
+            size="lg"
+            loading={placing}
+            disabled={!address}
+            onPress={place}
+          />
+        )}
+      </ActionBar>
+    ) : null
 
   return (
     <Screen title="Xác nhận đặt hàng" back="/cart" footer={footer}>
-      {state.loading && <Loading />}
+      {(state.loading || checkingVnpay) && <Loading />}
       {state.error ? <Notice tone="danger">{state.error}</Notice> : null}
+      {error ? <Notice tone="danger">{error}</Notice> : null}
       {!state.loading && !groups.length && !state.error ? (
         <EmptyState
           icon={ShoppingBag}
@@ -118,13 +159,14 @@ export default function CheckoutScreen() {
           action={<Button title="Về trang chủ" onPress={() => router.navigate('/')} />}
         />
       ) : null}
-      {groups.length > 0 && (
+      {!checkingVnpay && groups.length > 0 && (
         <>
           <Section title="Giao đến">
             {address ? (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Đổi địa chỉ giao: ${formatAddress(address)}`}
+                disabled={placing || reviewOrders}
                 onPress={() => setPicking(true)}
                 style={styles.address}
               >
@@ -146,16 +188,20 @@ export default function CheckoutScreen() {
           </Section>
 
           <Section title="Phương thức thanh toán">
-            <Choice
-              value="VNPay"
-              description="Thanh toán từng đơn ngay sau khi đặt"
-              selected={!cod}
-              onPress={() => setCheckout({ paymentMethod: PAYMENT_METHOD.vnpay })}
-            />
+            {vnpayEnabled && (
+              <Choice
+                value="VNPay"
+                description="Thanh toán từng đơn ngay sau khi đặt"
+                selected={!cod}
+                disabled={placing || reviewOrders}
+                onPress={() => setCheckout({ paymentMethod: PAYMENT_METHOD.vnpay })}
+              />
+            )}
             <Choice
               value="Thanh toán khi nhận hàng (COD)"
               description="Trả tiền mặt cho shipper"
               selected={cod}
+              disabled={placing || reviewOrders}
               onPress={() => setCheckout({ paymentMethod: PAYMENT_METHOD.cod })}
             />
           </Section>
@@ -177,7 +223,6 @@ export default function CheckoutScreen() {
               Mỗi gian hàng giao riêng một đơn. Giá và tồn kho được kiểm tra lại khi đặt.
             </Text>
           </Section>
-          {error ? <Notice tone="danger">{error}</Notice> : null}
         </>
       )}
       {picking ? (

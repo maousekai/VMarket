@@ -12,6 +12,7 @@ import {
   getPaymentByOrder,
   getProduct,
   getShop,
+  isVnpayEnabled,
   listMyAddresses,
   removeCartItem,
   validateCart,
@@ -22,7 +23,7 @@ import { darkColors, lightColors, ThemeProvider } from '../theme'
 import CartScreen from './CartScreen'
 import { resetCatalogLookup } from './catalog'
 import CheckoutScreen from './CheckoutScreen'
-import { resetCheckoutForTests, setCheckout } from './checkoutStore'
+import { getCheckout, resetCheckoutForTests, setCheckout } from './checkoutStore'
 import { AuthContext } from '../auth/AuthProvider'
 import OrderDetailScreen from './OrderDetailScreen'
 import PaymentScreen, { vnpayReturnSearch } from './PaymentScreen'
@@ -42,6 +43,7 @@ jest.mock('../api/shopApi', () => ({
   getProductRatingSummary: jest.fn(() => Promise.resolve({ average: 0, count: 0 })),
   getProductReviews: jest.fn(() => Promise.resolve({ items: [] })),
   getShop: jest.fn(),
+  isVnpayEnabled: jest.fn(),
   listMyReviews: jest.fn(() => Promise.resolve({ items: [] })),
   listOrderReturns: jest.fn(() => Promise.resolve([])),
   trackProductView: jest.fn(),
@@ -137,6 +139,7 @@ beforeEach(() => {
     name: id === 'shop-1' ? 'Danang Local Brand' : 'Gốm Mộc',
   }))
   listMyAddresses.mockResolvedValue([address])
+  isVnpayEnabled.mockResolvedValue(true)
   getCart.mockResolvedValue(cart)
 })
 
@@ -224,6 +227,105 @@ describe('cart', () => {
 })
 
 describe('checkout', () => {
+  it('offers COD before submitting when the saved VNPay choice is unavailable', async () => {
+    setCheckout({ addressId: 'addr-1', paymentMethod: 'VNPAY' })
+    isVnpayEnabled.mockResolvedValueOnce(false)
+    await render(<CheckoutScreen />)
+
+    expect(await screen.findByText('Đặt 2 đơn COD')).toBeTruthy()
+    expect(screen.queryByText('VNPay')).toBeNull()
+    expect(screen.queryByText('Đặt 2 đơn · VNPay')).toBeNull()
+    expect(getCheckout().paymentMethod).toBe('COD')
+    expect(checkoutOrders).not.toHaveBeenCalled()
+  })
+
+  it('updates the confirmation to COD after the server rejects a stale VNPay choice', async () => {
+    setCheckout({ addressId: 'addr-1', paymentMethod: 'VNPAY' })
+    checkoutOrders.mockRejectedValueOnce({
+      response: {
+        status: 503,
+        data: { error: { code: 'VNPAY_UNAVAILABLE', message: 'VNPay hiện không khả dụng' } },
+      },
+    })
+    await render(<CheckoutScreen />)
+    await fireEvent.press(await screen.findByText('Đặt 2 đơn · VNPay'))
+
+    expect(await screen.findByText('VNPay hiện không khả dụng')).toBeTruthy()
+    expect(screen.getByText('Đặt 2 đơn COD')).toBeTruthy()
+    expect(screen.queryByText('VNPay')).toBeNull()
+    expect(checkoutOrders).toHaveBeenCalledTimes(1)
+    expect(router.replace).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['VNPAY', 'VNPAY_CHECKOUT_PARTIALLY_CREATED', 'Đặt 2 đơn · VNPay'],
+    ['COD', 'CHECKOUT_PARTIALLY_CREATED', 'Đặt 2 đơn COD'],
+  ])(
+    'offers order history instead of resubmitting a partial %s checkout',
+    async (paymentMethod, code, title) => {
+      setCheckout({ addressId: 'addr-1', paymentMethod })
+      checkoutOrders.mockRejectedValueOnce({
+        response: {
+          status: 503,
+          data: {
+            error: {
+              code,
+              message: 'Một số đơn đã được tạo.',
+            },
+          },
+        },
+      })
+      await render(<CheckoutScreen />)
+      await fireEvent.press(await screen.findByText(title))
+      const review = await screen.findByText('Kiểm tra đơn đã tạo')
+      expect(screen.queryByText(title)).toBeNull()
+      await fireEvent.press(review)
+
+      expect(router.replace).toHaveBeenCalledWith('/orders')
+      expect(checkoutOrders).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('reloads the cart and waits for a new confirmation when a selected item disappears', async () => {
+    setCheckout({ addressId: 'addr-1', paymentMethod: 'COD' })
+    const message = 'Giỏ hàng đã thay đổi. Vui lòng chọn lại sản phẩm trước khi đặt hàng.'
+    checkoutOrders.mockRejectedValueOnce({
+      response: { status: 409, data: { error: { code: 'CART_CHANGED', message } } },
+    })
+    await render(<CheckoutScreen />)
+    getCart.mockResolvedValueOnce({ ...cart, groups: [cart.groups[0]] })
+    await fireEvent.press(await screen.findByText('Đặt 2 đơn COD'))
+
+    expect(await screen.findByText(message)).toBeTruthy()
+    expect(screen.getByText('Đặt 1 đơn COD')).toBeTruthy()
+    expect(checkoutOrders).toHaveBeenCalledTimes(1)
+    expect(router.replace).not.toHaveBeenCalled()
+  })
+
+  it('waits for the payment methods before confirming a saved VNPay selection', async () => {
+    let finish
+    isVnpayEnabled.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+    )
+    await render(<CheckoutScreen />)
+    expect(screen.queryByText('Đặt 2 đơn · VNPay')).toBeNull()
+    expect(screen.queryByText('Đặt 2 đơn COD')).toBeNull()
+    await act(async () => finish(true))
+    expect(await screen.findByText('Đặt 2 đơn · VNPay')).toBeTruthy()
+    expect(checkoutOrders).not.toHaveBeenCalled()
+  })
+
+  it('can switch from a saved COD choice to VNPay when available', async () => {
+    setCheckout({ paymentMethod: 'COD' })
+    await render(<CheckoutScreen />)
+    expect(await screen.findByText('Đặt 2 đơn COD')).toBeTruthy()
+    await fireEvent.press(await screen.findByText('VNPay'))
+    expect(screen.getByText('Đặt 2 đơn · VNPay')).toBeTruthy()
+    expect(getCheckout().paymentMethod).toBe('VNPAY')
+  })
+
   it('shows the delivery address and lets the buyer pick the payment method', async () => {
     await render(<CheckoutScreen />)
     expect(

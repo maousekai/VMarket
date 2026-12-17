@@ -5,6 +5,7 @@ import java.net.ConnectException;
 import java.net.NoRouteToHostException;
 import java.net.UnknownHostException;
 import java.net.http.HttpConnectTimeoutException;
+import java.time.Instant;
 import java.util.List;
 
 import org.springframework.http.HttpStatus;
@@ -249,6 +250,7 @@ public class CartServiceClient {
 			String shopId,
 			int quantity,
 			BigDecimal unitPrice,
-			BigDecimal lineTotal) {
+			BigDecimal lineTotal,
+			Instant updatedAt) {
 	}
 }

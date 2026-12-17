@@ -220,7 +220,7 @@ class CartControllerTest {
 	/** Đường service-to-service: {@code /internal/cart} + khoá nội bộ đúng + {@code X-User-Id}. */
 	@Test
 	void routeNoiBo_khoaNoiBoDung_choPhepDocGioCuaUserId() throws Exception {
-		when(cartService.getCart("user-1")).thenReturn(sampleCart());
+		when(cartService.getCartForCheckout("user-1")).thenReturn(sampleCart());
 
 		mockMvc.perform(get("/internal/cart")
 						.header(InternalApiProperties.HEADER, internalApiProperties.getApiKey())

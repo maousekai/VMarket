@@ -9,6 +9,8 @@ import jakarta.validation.constraints.*;
 
 import lombok.RequiredArgsConstructor;
 
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -23,6 +25,13 @@ import java.util.Map;
 public class PaymentController {
     private final PaymentService service;
     private final PaymentStore store;
+
+    @GetMapping("/methods")
+    public ResponseEntity<Map<String, Boolean>> methods() {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(Map.of("vnpayEnabled", service.vnpayEnabled()));
+    }
 
     @PostMapping
     public PaymentResponse create(

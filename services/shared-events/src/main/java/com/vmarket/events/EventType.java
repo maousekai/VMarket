@@ -26,6 +26,8 @@ public final class EventType {
 	public static final String ORDER_PLACED = "OrderPlaced";
 	/** Order Service phát khi trạng thái đơn thay đổi. */
 	public static final String ORDER_STATUS_CHANGED = "OrderStatusChanged";
+	/** Order Service phát để dọn các dòng giỏ đã thanh toán qua VNPay. */
+	public static final String CART_ITEMS_PURCHASED = "CartItemsPurchased";
 
 	/** Product Catalog phát khi tạm giữ / giải phóng tồn kho theo đơn. */
 	public static final String STOCK_RESERVED = "StockReserved";

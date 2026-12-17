@@ -46,6 +46,8 @@ app:
     base-url: http://shop-service.test:8083
   product-service:
     base-url: http://product-service.test:8084
+  payment-service:
+    base-url: http://payment-service.test:8087
 
 auth:
   jwt:

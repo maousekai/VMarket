@@ -43,7 +43,7 @@ class OrderPricingTest {
 	private static CartItemView line(String productId, String variantId, int quantity, String unitPrice) {
 		BigDecimal price = unitPrice == null ? null : new BigDecimal(unitPrice);
 		return new CartItemView(productId, variantId, SHOP, quantity, price,
-				price == null ? null : price.multiply(BigDecimal.valueOf(quantity)));
+				price == null ? null : price.multiply(BigDecimal.valueOf(quantity)), null);
 	}
 
 	private static void assertConflict(Runnable call, String code) {

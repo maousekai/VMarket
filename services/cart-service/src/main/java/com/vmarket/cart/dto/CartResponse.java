@@ -11,7 +11,7 @@ import java.util.List;
  * @param groups        các nhóm theo gian hàng
  * @param totalQuantity tổng số lượng item (cộng dồn quantity)
  * @param totalAmount   tổng cộng cả giỏ = tổng subtotal các nhóm
- * @param updatedAt     thời điểm cập nhật gần nhất của giỏ
+ * @param updatedAt     thời điểm người mua thêm hoặc sửa gần nhất trong các dòng hiện có
  */
 public record CartResponse(
 		String userId,

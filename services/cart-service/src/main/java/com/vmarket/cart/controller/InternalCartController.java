@@ -35,7 +35,7 @@ public class InternalCartController {
 	/** Đọc giỏ của người dùng trong {@code X-User-Id}. */
 	@GetMapping
 	public CartResponse getCart(@AuthenticationPrincipal String userId) {
-		return cartService.getCart(userId);
+		return cartService.getCartForCheckout(userId);
 	}
 
 	/** Xoá toàn bộ giỏ sau khi tạo đơn. */

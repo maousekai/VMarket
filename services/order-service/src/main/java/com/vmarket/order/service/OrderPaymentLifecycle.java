@@ -34,6 +34,15 @@ public class OrderPaymentLifecycle {
                 && "VNPAY".equals(order.getPaymentMethod())) {
             order.markPaid();
             change(order, OrderStatus.PENDING);
+            var purchasedItems = order.getItems().stream()
+                    .filter(item -> item.getCartUpdatedAt() != null)
+                    .map(item -> new CartItemsPurchased.Item(
+                            item.getProductId(), item.getVariantId(), item.getCartUpdatedAt()))
+                    .toList();
+            if (!purchasedItems.isEmpty()) {
+                outbox.add(EventType.CART_ITEMS_PURCHASED,
+                        new CartItemsPurchased(id, order.getUserId(), purchasedItems));
+            }
         } else if (order.getStatus() == OrderStatus.CANCELLED) {
             // Reconcile success racing cancellation, including cancellation consumed before the
             // webhook: tiền đã vào sau khi huỷ nên phải hoàn đúng một lần.

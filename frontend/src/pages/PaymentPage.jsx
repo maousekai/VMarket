@@ -100,8 +100,9 @@ export default function PaymentPage() {
   useEffect(() => {
     if (!autoRedirect || !waiting || expired || !checkoutUrl || redirected.current) return
     redirected.current = true
+    navigate(location, { replace: true, state: { ...location.state, autoRedirect: false } })
     window.location.assign(checkoutUrl)
-  }, [autoRedirect, waiting, expired, checkoutUrl])
+  }, [autoRedirect, waiting, expired, checkoutUrl, location, navigate])
 
   const paid = Boolean(payment?.paidAt)
   useEffect(() => {

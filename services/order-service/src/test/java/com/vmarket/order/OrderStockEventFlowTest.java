@@ -93,7 +93,8 @@ class OrderStockEventFlowTest {
                         "shop-1",
                         2,
                         new BigDecimal("50000"),
-                        new BigDecimal("100000"));
+                        new BigDecimal("100000"),
+                        Instant.EPOCH);
         return creator.createOrderInTransaction(
                         ALICE,
                         address,

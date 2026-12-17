@@ -16,10 +16,13 @@ import com.vmarket.order.client.UserServiceClient.AddressView;
 import com.vmarket.order.config.OrderPaymentProperties;
 import com.vmarket.order.dto.OrderResponse;
 import com.vmarket.order.dto.PlaceOrderRequest;
+import com.vmarket.order.entity.CheckoutAttempt;
 import com.vmarket.order.entity.Order;
 import com.vmarket.order.entity.OrderItem;
 import com.vmarket.order.entity.OrderStatus;
 import com.vmarket.order.event.Outbox;
+import com.vmarket.order.exception.ApiException;
+import com.vmarket.order.repository.CheckoutAttemptRepository;
 import com.vmarket.order.repository.OrderRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -47,6 +50,7 @@ public class OrderCreator {
     private final Clock clock;
     private final OrderPaymentProperties paymentTiming;
     private final OrderRepository orderRepository;
+    private final CheckoutAttemptRepository checkoutAttempts;
     private final Outbox outbox;
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -56,14 +60,53 @@ public class OrderCreator {
             List<CartItemView> cartItems,
             String idempotencyKey,
             PlaceOrderRequest request) {
+        return createOrder(userId, address, cartItems, idempotencyKey, request);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public OrderResponse createCheckoutOrderInTransaction(
+            String userId, AddressView address, List<CartItemView> cartItems,
+            String checkoutKey, String shopId, PlaceOrderRequest request) {
+        String shopKey = OrderService.shopKey(checkoutKey, shopId);
+        if (checkoutKey != null) {
+            if (lockCheckoutAttempt(userId, checkoutKey).isVnpayUnavailable()) {
+                throw ApiException.unavailable("VNPAY_UNAVAILABLE",
+                        "Phiên thanh toán VNPay đã kết thúc. Vui lòng xác nhận lại phương thức thanh toán.");
+            }
+            var existing = orderRepository.findByUserIdAndIdempotencyKey(userId, shopKey);
+            if (existing.isPresent()) return OrderResponse.from(existing.get());
+        }
+        return createOrder(userId, address, cartItems, shopKey, request);
+    }
+
+    /**
+     * Đối soát dưới cùng khóa với bước ghi đơn. Nếu chưa có đơn, đóng khóa trước khi
+     * cho phép đổi sang COD để request VNPay đang chạy không thể ghi đơn sau đó.
+     * Kết thúc transaction trước khi trả lỗi để lưu được trạng thái đã đóng.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public List<Order> reconcileUnavailableCheckout(String userId, String checkoutKey) {
+        if (checkoutKey == null) return List.of();
+        CheckoutAttempt attempt = lockCheckoutAttempt(userId, checkoutKey);
+        List<Order> orders = orderRepository.findCheckoutOrders(userId, checkoutKey);
+        if (orders.isEmpty()) attempt.markVnpayUnavailable();
+        return orders;
+    }
+
+    private CheckoutAttempt lockCheckoutAttempt(String userId, String checkoutKey) {
+        checkoutAttempts.ensureExists(userId, checkoutKey);
+        return checkoutAttempts.findById(new CheckoutAttempt.Key(userId, checkoutKey)).orElseThrow();
+    }
+
+    private OrderResponse createOrder(
+            String userId, AddressView address, List<CartItemView> cartItems,
+            String idempotencyKey, PlaceOrderRequest request) {
         Order order = new Order();
         order.setUserId(userId);
         order.setPaymentMethod(request.paymentMethod() == null ? "COD" : request.paymentMethod());
-        order.setStatus(
-                "VNPAY".equals(order.getPaymentMethod())
-                        ? OrderStatus.WAITING_PAYMENT
-                        : OrderStatus.PENDING);
-        if ("VNPAY".equals(order.getPaymentMethod())) {
+        boolean vnpay = "VNPAY".equals(order.getPaymentMethod());
+        order.setStatus(vnpay ? OrderStatus.WAITING_PAYMENT : OrderStatus.PENDING);
+        if (vnpay) {
             order.setPaymentExpiresAt(clock.instant().plus(paymentTiming.getTtl()));
         }
         order.setRecipientName(address.recipientName());
@@ -94,6 +137,9 @@ public class OrderCreator {
             item.setUnitPrice(cartItem.unitPrice());
             item.setLineTotal(
                     cartItem.unitPrice().multiply(BigDecimal.valueOf(cartItem.quantity())));
+            if (vnpay && cartItem.updatedAt() != null) {
+                item.setCartUpdatedAt(cartItem.updatedAt().toString());
+            }
             order.getItems().add(item);
             total = total.add(item.getLineTotal());
         }

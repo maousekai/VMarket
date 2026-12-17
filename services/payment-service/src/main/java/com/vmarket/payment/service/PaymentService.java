@@ -24,10 +24,18 @@ public class PaymentService {
     private final VnpaySignature signature;
     private final VnpayProperties properties;
 
+    public boolean vnpayEnabled() {
+        return properties.isEnabled();
+    }
+
     public PaymentResponse create(String buyer, String token, String orderId) {
         var order = orders.getOwn(token, orderId);
         if (!orderId.equals(order.id()))
             throw ApiException.conflict("ORDER_MISMATCH", "Đơn hàng không khớp");
+        if ("VNPAY".equals(order.paymentMethod()) && "WAITING_PAYMENT".equals(order.status())
+                && !vnpayEnabled()) {
+            throw ApiException.unavailable("VNPAY_UNAVAILABLE", "VNPay hiện không khả dụng");
+        }
         return store.createLink(store.reserve(buyer, order), gateway);
     }
 

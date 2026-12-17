@@ -5,6 +5,9 @@ import apiClient from './apiClient'
 const baseUrl = '/api/payments'
 const paymentUrl = (paymentId) => `${baseUrl}/${encodeURIComponent(paymentId)}`
 
+export const isVnpayEnabled = async () =>
+  (await apiClient.get(`${baseUrl}/methods`)).data?.vnpayEnabled === true
+
 /** Tao (hoac lay lai) giao dich cua don; goi nhieu lan tra cung mot link VNPay. */
 export const createPayment = async (orderId) => (await apiClient.post(baseUrl, { orderId })).data
 

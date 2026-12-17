@@ -123,6 +123,9 @@ export const uploadReturnEvidence = (asset) => uploadImage('/api/orders/returns/
 
 // ---------------------------------------------------------------- thanh toan (VNPay / COD)
 
+export const isVnpayEnabled = async () =>
+  (await client.get('/api/payments/methods')).data?.vnpayEnabled === true
+
 /** Tao hoac lay lai giao dich cua don; VNPay tra checkoutUrl. */
 export const createPayment = async (orderId) =>
   (await client.post('/api/payments', { orderId })).data

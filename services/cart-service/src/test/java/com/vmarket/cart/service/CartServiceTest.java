@@ -39,6 +39,7 @@ import com.vmarket.cart.dto.AddCartItemRequest;
 import com.vmarket.cart.dto.CartResponse;
 import com.vmarket.cart.exception.ApiException;
 import com.vmarket.cart.exception.CartStorageException;
+import com.vmarket.events.CartItemsPurchased;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -293,6 +294,102 @@ class CartServiceTest {
 
 		assertThat(response.totalQuantity()).isEqualTo(5);
 		assertThat(response.totalAmount()).isEqualByComparingTo(new BigDecimal("500000"));
+	}
+
+	@Test
+	void paidOrderRemovesOnlyUnchangedPurchasedLinesAndCanBeReplayed() {
+		String userId = "user-1";
+		var paidRed = add("p1", "red", "shop-1", 2, "1000");
+		cartService.addItem(userId, paidRed);
+		cartService.addItem(userId, add("p1", "blue", "shop-1", 1, "1000"));
+		cartService.addItem(userId, add("p2", null, "shop-1", 1, "2000"));
+		var payment = new CartItemsPurchased("order-1", userId, cartService.items(userId).stream()
+				.filter(item -> !"blue".equals(item.variantId()))
+				.map(item -> new CartItemsPurchased.Item(
+						item.productId(), item.variantId(), item.updatedAt().toString()))
+				.toList());
+		cartService.updateQuantity(userId, "p2", null, 3);
+
+		cartService.removePurchasedItems(payment);
+
+		assertThat(cartService.items(userId)).satisfiesExactly(
+				item -> assertThat(item.variantId()).isEqualTo("blue"),
+				item -> assertThat(item.quantity()).isEqualTo(3));
+		cartService.addItem(userId, paidRed);
+		var cartAfterAddingAgain = cartService.getCart(userId);
+
+		cartService.removePurchasedItems(payment);
+
+		assertThat(cartService.getCart(userId)).isEqualTo(cartAfterAddingAgain);
+	}
+
+	@Test
+	void paidOrderRemovesPurchasedLineAfterCheckoutRefreshesShopAndPrice() {
+		String userId = "user-1";
+		cartService.addItem(userId, add("p1", "red", "shop-1", 2, "1000"));
+		var original = cartService.items(userId).get(0);
+		var payment = new CartItemsPurchased("order-1", userId, List.of(
+				new CartItemsPurchased.Item("p1", "red", original.updatedAt().toString())));
+		catalog.list("p1", "red", "shop-2", new BigDecimal("1500"));
+		var checkout = new CheckoutService(cartService, catalog);
+
+		assertThat(checkout.validate(userId).issues()).extracting(issue -> issue.type())
+				.containsExactly(CheckoutService.TYPE_SHOP_CHANGED);
+		assertThat(checkout.validate(userId).issues()).extracting(issue -> issue.type())
+				.containsExactly(CheckoutService.TYPE_PRICE_CHANGED);
+		assertThat(cartService.items(userId)).singleElement().satisfies(item -> {
+			assertThat(item.shopId()).isEqualTo("shop-2");
+			assertThat(item.unitPrice()).isEqualByComparingTo("1500");
+			assertThat(item.updatedAt()).isEqualTo(original.updatedAt());
+		});
+
+		cartService.removePurchasedItems(payment);
+
+		assertThat(cartService.getCart(userId).groups()).isEmpty();
+	}
+
+	@Test
+	void getCartAcceptsLegacyLinesWithoutAnUpdateTimestamp() {
+		store.put("cart:user-1", """
+				{"items":[
+					{"productId":"p1","shopId":"shop-1","quantity":1,"unitPrice":1000,
+					 "updatedAt":"2026-12-01T00:00:00Z"},
+					{"productId":"p2","shopId":"shop-1","quantity":1,"unitPrice":2000}
+				]}
+				""");
+		cartService.refreshPrice("user-1", "p2", null, new BigDecimal("2100"));
+
+		CartResponse cart = cartService.getCart("user-1");
+		assertThat(cart.totalAmount()).isEqualByComparingTo("3100");
+		assertThat(cart.updatedAt()).isEqualTo(Instant.parse("2026-12-01T00:00:00Z"));
+		assertThat(cart.groups().get(0).items().get(1).updatedAt()).isNull();
+	}
+
+	@Test
+	void checkoutVersionsLegacyLinesAndPaymentRemovesOnlyThePurchasedVersion() {
+		String userId = "user-1";
+		store.put("cart:user-1", """
+				{"items":[
+					{"productId":"p1","shopId":"shop-1","quantity":1,"unitPrice":1000,
+					 "addedAt":"2026-12-01T00:00:00Z"},
+					{"productId":"p2","shopId":"shop-1","quantity":1,"unitPrice":2000}
+				]}
+				""");
+
+		CartResponse snapshot = cartService.getCartForCheckout(userId);
+		var purchased = snapshot.groups().get(0).items().stream()
+				.map(item -> new CartItemsPurchased.Item(item.productId(), item.variantId(), item.updatedAt().toString()))
+				.toList();
+		assertThat(cartService.getCartForCheckout(userId)).isEqualTo(snapshot);
+		assertThat(cartService.getCart(userId).updatedAt()).isNull();
+
+		cartService.updateQuantity(userId, "p2", null, 2);
+		cartService.removePurchasedItems(new CartItemsPurchased("order-1", userId, purchased));
+
+		assertThat(cartService.items(userId)).singleElement().satisfies(item -> {
+			assertThat(item.productId()).isEqualTo("p2");
+			assertThat(item.quantity()).isEqualTo(2);
+		});
 	}
 
 	@Test

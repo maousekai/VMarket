@@ -56,6 +56,7 @@ class PaymentApiTest {
 
     @BeforeEach
     void setup() {
+        properties.setEnabled(true);
         refunds.deleteAll();
         payments.deleteAll();
         states.deleteAll();
@@ -82,6 +83,27 @@ class PaymentApiTest {
                         .expiration(Date.from(Instant.now().plusSeconds(600)))
                         .signWith(Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8)))
                         .compact();
+    }
+
+    @Test
+    void exposesConfiguredMethodsAndDeclinesDisabledVnpayBeforeCreatingPayment() throws Exception {
+        mvc.perform(get("/api/payments/methods").header("Authorization", token("alice", "BUYER")))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.vnpayEnabled").value(true));
+
+        properties.setEnabled(false);
+        mvc.perform(get("/api/payments/methods").header("Authorization", token("alice", "BUYER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.vnpayEnabled").value(false));
+
+        mvc.perform(post("/api/payments")
+                        .header("Authorization", token("alice", "BUYER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"orderId\":\"" + ORDER + "\"}"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error.code").value("VNPAY_UNAVAILABLE"));
+        assertThat(payments.count()).isZero();
     }
 
     Long create() throws Exception {

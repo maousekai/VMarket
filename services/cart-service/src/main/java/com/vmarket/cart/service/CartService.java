@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +26,7 @@ import com.vmarket.cart.dto.ProductSnapshot;
 import com.vmarket.cart.exception.ApiException;
 import com.vmarket.cart.exception.CartStorageException;
 import com.vmarket.cart.exception.ProductCatalogUnavailableException;
+import com.vmarket.events.CartItemsPurchased;
 
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.ObjectMapper;
@@ -49,7 +51,7 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 public class CartService {
 
-	/** Một item trong giỏ (bản lưu nội bộ trên Redis). */
+	/** Một item trong giỏ. {@code updatedAt} ghi lại lần sửa gần nhất của người mua. */
 	public record StoredItem(
 			String productId,
 			String variantId,
@@ -87,6 +89,16 @@ public class CartService {
 	 */
 	public CartResponse getCart(String userId) {
 		return toResponse(userId, items(userId));
+	}
+
+	/** Gắn phiên bản cho dữ liệu Redis cũ trước khi Order chụp snapshot. */
+	public CartResponse getCartForCheckout(String userId) {
+		List<StoredItem> versioned = items(userId).stream()
+				.map(item -> item.updatedAt() != null ? item : new StoredItem(
+						item.productId(), item.variantId(), item.shopId(), item.quantity(),
+						item.unitPrice(), item.addedAt(), checkoutVersion(item)))
+				.toList();
+		return toResponse(userId, versioned);
 	}
 
 	/**
@@ -203,7 +215,7 @@ public class CartService {
 			}
 			items.set(items.indexOf(existing), new StoredItem(
 					existing.productId(), existing.variantId(), existing.shopId(),
-					existing.quantity(), currentPrice, existing.addedAt(), Instant.now()));
+					existing.quantity(), currentPrice, existing.addedAt(), existing.updatedAt()));
 			save(userId, new CartDocument(items));
 		} finally {
 			lock.unlock();
@@ -227,7 +239,7 @@ public class CartService {
 			}
 			items.set(items.indexOf(existing), new StoredItem(
 					existing.productId(), existing.variantId(), currentShopId,
-					existing.quantity(), existing.unitPrice(), existing.addedAt(), Instant.now()));
+					existing.quantity(), existing.unitPrice(), existing.addedAt(), existing.updatedAt()));
 			save(userId, new CartDocument(items));
 		} finally {
 			lock.unlock();
@@ -277,6 +289,26 @@ public class CartService {
 			items.remove(existing);
 			save(userId, new CartDocument(items));
 			return toResponse(userId, items);
+		} finally {
+			lock.unlock();
+		}
+	}
+
+	/** Chỉ xoá các dòng còn nguyên như lúc đặt để giữ các thay đổi trong lúc chờ thanh toán. */
+	public void removePurchasedItems(CartItemsPurchased event) {
+		String userId = event.userId();
+		var purchased = new HashSet<>(event.items());
+		ReentrantLock lock = lockFor(userId);
+		lock.lock();
+		try {
+			List<StoredItem> items = load(userId).items();
+			List<StoredItem> remaining = items.stream()
+					.filter(item -> !purchased.contains(new CartItemsPurchased.Item(
+							item.productId(), item.variantId(), checkoutVersion(item).toString())))
+					.toList();
+			if (remaining.size() != items.size()) {
+				save(userId, new CartDocument(remaining));
+			}
 		} finally {
 			lock.unlock();
 		}
@@ -359,6 +391,12 @@ public class CartService {
 		return (variantId == null || variantId.isBlank()) ? null : variantId;
 	}
 
+	/** Các lần đọc cùng dòng cũ cho cùng phiên bản. Thao tác thêm/sửa luôn ghi updatedAt mới. */
+	private static Instant checkoutVersion(StoredItem item) {
+		if (item.updatedAt() != null) return item.updatedAt();
+		return item.addedAt() == null ? Instant.EPOCH : item.addedAt();
+	}
+
 	private static StoredItem findItem(List<StoredItem> items, String productId, String variantId) {
 		String variant = normalizeVariant(variantId);
 		return items.stream()
@@ -380,7 +418,7 @@ public class CartService {
 			byShop.computeIfAbsent(item.shopId(), id -> new ArrayList<>()).add(item);
 			totalQuantity += item.quantity();
 			total = total.add(item.unitPrice().multiply(BigDecimal.valueOf(item.quantity())));
-			if (latest == null || item.updatedAt().isAfter(latest)) {
+			if (item.updatedAt() != null && (latest == null || item.updatedAt().isAfter(latest))) {
 				latest = item.updatedAt();
 			}
 		}
