@@ -4,11 +4,12 @@
 //
 //   node scripts/seed-demo-data/seed.mjs            # seed vao http://localhost:8080
 //   node scripts/seed-demo-data/seed.mjs --dry-run  # chi kiem tra dataset va in ke hoach
+//   node scripts/seed-demo-data/seed.mjs --cleanup-legacy  # them: go danh muc an uong cua ban seed cu
 //
 // Gian hang di du trang thai: ACTIVE, PENDING (cho duyet), REJECTED, RESUBMITTED (bi tu choi roi
 // gui lai = PENDING co lich su), SUSPENDED. San pham: active, draft, hidden, removed (admin go =
 // bi tu choi), resubmitted (gui duyet lai = cho duyet), deleted, soldout. Danh muc trong
-// dataset.removedCategory (an uong) bi go khoi DB cu. Xem README.md cung thu muc.
+// dataset.removedCategory (an uong) chi bi go khoi DB cu khi co --cleanup-legacy. Xem README.md.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
@@ -138,13 +139,22 @@ async function seedCategories(admin) {
   return ids;
 }
 
-/** Go danh muc an uong cua ban seed cu: xoa san pham cua shop cu, dinh chi shop, xoa (hoac an) danh muc. */
+/**
+ * Chi chay khi co --cleanup-legacy. Go danh muc an uong cua ban seed cu: xoa san pham cua shop seed
+ * cu, dinh chi shop, roi xoa danh muc. Chi xoa khi danh muc khong con san pham nao khac; khong tim
+ * thay shop seed cu nao (danh muc trung ten nhung khong phai cua seed) thi giu nguyen.
+ */
 async function dropRemovedCategory(admin) {
   const { name, shops } = dataset.removedCategory;
   const existing = await api("POST", "/api/products/categories/admin/query", { token: admin });
   const category = existing.find((item) => item.name === name);
   if (!category) return;
+  if (!flags["cleanup-legacy"]) {
+    console.warn(`! có danh mục "${name}" (bản seed cũ?): giữ nguyên; chạy với --cleanup-legacy để gỡ`);
+    return;
+  }
   console.log(`- gỡ danh mục ${name}`);
+  let legacyShops = 0;
   for (const key of shops) {
     const seller = new Account(sellerEmail(key));
     try {
@@ -153,6 +163,7 @@ async function dropRemovedCategory(admin) {
       if (error.code === "INVALID_CREDENTIALS") continue; // shop cu khong co tren DB nay
       throw error;
     }
+    legacyShops++;
     for (const product of await api("POST", "/api/products/seller/query", { token: seller })) {
       await api("DELETE", `/api/products/${product.id}`, { token: seller }).catch((error) => {
         if (error.status !== 404 && error.status !== 409) throw error;
@@ -167,15 +178,16 @@ async function dropRemovedCategory(admin) {
     }
     console.log(`  - ${shop.name}: xoá sản phẩm, đình chỉ gian hàng`);
   }
+  if (!legacyShops) {
+    console.warn(`! không thấy shop seed cũ nào: "${name}" không phải của seed, giữ nguyên`);
+    return;
+  }
   try {
     await api("DELETE", `/api/products/categories/${category.id}`, { token: admin });
   } catch (error) {
     if (error.status !== 409) throw error;
-    // Con san pham (cua nguoi khac) dung danh muc: an thay vi xoa.
-    await api("PATCH", `/api/products/categories/${category.id}/visibility`, {
-      token: admin,
-      body: { active: false },
-    });
+    // Con san pham cua shop khac dung danh muc: khong xoa, khong an.
+    console.warn(`! "${name}" còn sản phẩm của shop khác: giữ nguyên danh mục`);
   }
 }
 

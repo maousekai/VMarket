@@ -1,5 +1,5 @@
 {
-  "$comment": "Du lieu demo VMarket Da Nang. Gia la so nguyen VND. San pham: [ten, gia, tu khoa anh, bo phan loai, trang thai?] voi trang thai: active (mac dinh) | draft | hidden | removed (admin go = bi tu choi) | resubmitted (bi go roi gui duyet lai = cho duyet) | deleted | soldout. Gian hang status: ACTIVE | PENDING | REJECTED | RESUBMITTED (bi tu choi roi gui lai) | SUSPENDED. Tu khoa anh (va 'cover') tra trong images.lock.json. removedCategory: danh muc an uong da bo, seed.mjs go no khoi DB cu.",
+  "$comment": "Du lieu demo VMarket Da Nang. Gia la so nguyen VND. San pham: [ten, gia, tu khoa anh, bo phan loai, trang thai?] voi trang thai: active (mac dinh) | draft | hidden | removed (admin go = bi tu choi) | resubmitted (bi go roi gui duyet lai = cho duyet) | deleted | soldout. Gian hang status: ACTIVE | PENDING | REJECTED | RESUBMITTED (bi tu choi roi gui lai) | SUSPENDED. Tu khoa anh (va 'cover') tra trong images.lock.json. removedCategory: danh muc an uong da bo, seed.mjs --cleanup-legacy go no khoi DB cu.",
   "categories": [
     { "key": "fashion", "name": "Thời trang", "sortOrder": 1 },
     { "key": "electronics", "name": "Điện máy", "sortOrder": 2 },

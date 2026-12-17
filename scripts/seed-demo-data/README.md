@@ -19,7 +19,7 @@ real users act.
 |---|---|
 | Shop | `ACTIVE` (12), `PENDING` (3), `REJECTED` (2), rejected then resubmitted → `PENDING` with history (1), `SUSPENDED` (1, its products hidden with the shop) |
 | Product | listed `ACTIVE` (102), `DRAFT` (4), `HIDDEN` (4), removed by admin = rejected (6), removed then resubmitted = waiting for review (4), deleted (3), sold out (3) |
-| Category | 8 active; the old food category is deleted (or hidden if other products still use it) |
+| Category | 8 active; the old food category is removed only with `--cleanup-legacy` (see below) |
 | Account | active, email not verified (`buyer.chua-xac-thuc`), locked buyer (`buyer.bi-khoa`) |
 | Shipper | on shift (2 per district), off shift (`shipper.nghi-ca`), locked (`shipper.bi-khoa`), never activated (Hòa Vang) |
 | Cart | 12 buyers keep items in the cart without checking out |
@@ -76,14 +76,23 @@ Options:
   plan without calling the network.
 - `seed-flows.mjs --scale=2` multiplies the number of orders in every scenario.
 - `seed-flows.mjs --buyers=50` changes the number of buyers (default 36).
-- `seed-flows.mjs --force` adds orders even if the buyers already have some.
+- `seed.mjs --cleanup-legacy` removes the food category left by the old seed (see below).
+- `seed-flows.mjs --force` adds a new set of orders even if every scenario is already done.
 - `--allow-remote` allows a gateway other than localhost. Both scripts refuse by default.
 
 Re-running is safe. Categories, accounts, shops and products that already exist (matched by
-name) are skipped, products have a fixed `Idempotency-Key` (`seed-<shop>-<index>`), and
-`seed-flows.mjs` creates no orders when `buyer01` already has some. On a database seeded by the
-old version, `seed.mjs` also removes the food category: it deletes the products of the old food
-shops, suspends those shops and deletes the category.
+name) are skipped and products have a fixed `Idempotency-Key` (`seed-<shop>-<index>`).
+
+`seed-flows.mjs` records each order it finishes in `.state/` in this folder (ignored by git). If
+some orders fail, it exits with code 1; run it again to create only the missing ones. A database
+that already has orders from a run without this record is left alone (use `--force` to add
+more). Refund confirmations only touch payments of orders created in the same run.
+
+On a database seeded by the old version, `seed.mjs --cleanup-legacy` removes the food category:
+it deletes the products of the old food shops, suspends those shops and deletes the category.
+It does nothing if none of the old seed shops exist (a category with the same name that the seed
+did not create), and keeps the category if products of other shops still use it. Without the
+flag, `seed.mjs` only prints a warning.
 
 Demo accounts end in `@seed.vmarket.test`. The `.test` domain is reserved and never receives
 mail. `seed-flows.mjs` prints the account list at the end.

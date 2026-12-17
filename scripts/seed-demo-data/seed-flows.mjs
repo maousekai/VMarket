@@ -5,16 +5,20 @@
 //
 //   node scripts/seed-demo-data/seed-flows.mjs              # ~200 don phu moi trang thai
 //   node scripts/seed-demo-data/seed-flows.mjs --scale=2    # nhan doi so don moi kich ban
-//   node scripts/seed-demo-data/seed-flows.mjs --force      # tao them don du da seed truoc do
+//   node scripts/seed-demo-data/seed-flows.mjs --force      # tao them mot bo don du da seed du
+//
+// Don nao xong duoc ghi vao .state/ (gitignore): chay lai chi tao tiep cac don con thieu; con don
+// loi thi thoat ma 1.
 //
 // Kich ban don (SCENARIOS) dung lai o moi trang thai cua Order / Delivery / Return / Payment.
 // Don VNPay duoc "tra tien" bang IPN gia lap ky bang VNPAY_HASH_SECRET trong .env goc (sandbox
 // local). Mat khau chung: SEED_PASSWORD hoac DEMO_PASSWORD trong .env.test. Chi chay voi localhost.
 import { createHmac } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   Account,
+  API,
   api,
   adminAccount,
   CITY,
@@ -119,8 +123,26 @@ const COMPLETES = (target) => target === "COMPLETED" || (target.startsWith("RETU
 const phone = (n) => `09${String(10000000 + n * 7919).slice(-8)}`;
 const fullName = () => `${pick(LAST)} ${pick(MIDDLE)} ${pick(FIRST)}`;
 
-const stats = { orders: 0, failed: 0, reviews: 0, replies: 0, hidden: 0, refunds: 0, carts: 0, byTarget: {} };
+const stats = { orders: 0, failed: 0, skipped: 0, reviews: 0, replies: 0, hidden: 0, refunds: 0, carts: 0, byTarget: {} };
 const reviewsMade = [];
+const placedOrders = []; // { orderId, buyer } cua lan chay nay: chi xac nhan hoan tien cho cac don nay
+
+// ---------- tien do (chay tiep phan con thieu) ----------
+const STATE_DIR = resolve(repoRoot, "scripts/seed-demo-data/.state");
+const STATE_FILE = resolve(STATE_DIR, `seed-flows-${new URL(API).host.replace(/[^a-z0-9]+/gi, "_")}.json`);
+const RUN = Date.now().toString(36); // khoa idempotency moi moi lan chay
+
+function loadState() {
+  return existsSync(STATE_FILE) ? JSON.parse(readFileSync(STATE_FILE, "utf8")) : { done: [] };
+}
+
+function saveState(state) {
+  if (!existsSync(STATE_DIR)) {
+    mkdirSync(STATE_DIR, { recursive: true });
+    writeFileSync(resolve(STATE_DIR, ".gitignore"), "*\n");
+  }
+  writeFileSync(STATE_FILE, `${JSON.stringify(state)}\n`);
+}
 
 // ---------- tai khoan ----------
 async function sellers() {
@@ -384,7 +406,7 @@ async function play({ n, target, pay, buyer, shop, shippersByZone, products, adm
   }
   const [placed] = await api("POST", "/api/orders/checkout", {
     token: buyer.account,
-    headers: { "Idempotency-Key": `seed-order-${n}` },
+    headers: { "Idempotency-Key": `seed-order-${RUN}-${n}` },
     body: {
       addressId: buyer.addressId,
       note: rand() < 0.2 ? "Giao giờ hành chính" : null,
@@ -393,6 +415,7 @@ async function play({ n, target, pay, buyer, shop, shippersByZone, products, adm
     },
   });
   const orderId = placed.id;
+  placedOrders.push({ orderId, buyer: buyer.account });
 
   if (pay === "VNPAY") {
     if (target === "WAITING_PAYMENT") {
@@ -512,10 +535,23 @@ async function hideReviews(admin) {
   }
 }
 
-/** Yeu cau hoan tien (don VNPay huy, doi tra da chap thuan): admin xac nhan da chuyen mot nua. */
+/**
+ * Yeu cau hoan tien (don VNPay huy, doi tra da chap thuan): admin xac nhan da chuyen mot nua.
+ * Chi xet giao dich cua cac don lan chay nay tao, khong dung toi yeu cau hoan tien khac.
+ */
 async function confirmRefunds(admin) {
   await new Promise((done) => setTimeout(done, 5000)); // cho su kien huy/doi tra toi payment-service
-  const pending = await api("GET", "/api/payments/admin/refunds?size=100", { token: admin });
+  const ours = new Set();
+  for (const { orderId, buyer } of placedOrders) {
+    try {
+      ours.add((await api("GET", `/api/payments/orders/${orderId}`, { token: buyer })).id);
+    } catch (error) {
+      if (error.status !== 404) throw error; // don chua co giao dich
+    }
+  }
+  const pending = (await api("GET", "/api/payments/admin/refunds?size=100", { token: admin })).filter((refund) =>
+    ours.has(refund.paymentId),
+  );
   for (const [i, refund] of pending.entries()) {
     if (i % 2) continue;
     await api("PUT", `/api/payments/admin/refunds/${refund.id}/confirm`, {
@@ -555,10 +591,15 @@ async function main() {
   const buyerList = await buyers();
 
   const existing = rows(await api("GET", "/api/orders", { token: buyerList[0].account }));
-  if (existing.length && !flags.force) {
+  // DB trong: bat dau tien do moi (tien do cu, neu con, khong con dung). DB da co don ma khong co
+  // tien do: seed bang ban cu, giu nguyen.
+  const state = existing.length ? loadState() : { done: [] };
+  if (!existing.length) saveState(state);
+  if (existing.length && !existsSync(STATE_FILE) && !flags.force) {
     console.log(`\nĐã có đơn seed (${buyerList[0].account.email} có đơn) — bỏ qua (thêm --force để tạo thêm).`);
     return;
   }
+  const done = new Set(flags.force ? [] : state.done);
   if (!existing.length) {
     console.log("• Tài khoản đặc biệt: shipper nghỉ ca / bị khoá, người mua chưa xác thực / bị khoá");
     await specialShippers(admin);
@@ -571,7 +612,6 @@ async function main() {
   const unstaffed = buyerList.filter((buyer) => buyer.zone === UNSTAFFED);
   const total = SCENARIOS.reduce((sum, [, count]) => sum + count * SCALE, 0);
   console.log(`• ${total} đơn hàng từ ${products.length} sản phẩm còn hàng`);
-  const offset = flags.force ? Date.now() % 100000 : 0; // khoa idempotency moi khi --force
   let n = 0;
   for (const [target, count, pay] of SCENARIOS) {
     for (let i = 0; i < count * SCALE; i++) {
@@ -581,10 +621,18 @@ async function main() {
       const buyer = i === 0 && pool.includes(buyerList[0]) ? buyerList[0] : pool[(n * 7) % pool.length];
       const shop = i === 0 ? demoShop : shops[n % shops.length];
       const label = `${target}/${pay}`;
+      if (done.has(n)) {
+        stats.skipped++;
+        continue;
+      }
       try {
-        await play({ n: offset + n, target, pay, buyer, shop, shippersByZone, products, admin });
+        await play({ n, target, pay, buyer, shop, shippersByZone, products, admin });
         stats.orders++;
         stats.byTarget[label] = (stats.byTarget[label] || 0) + 1;
+        if (!flags.force) {
+          state.done.push(n);
+          saveState(state);
+        }
       } catch (error) {
         stats.failed++;
         console.warn(`  ! đơn #${n} (${label}): ${error.message}`);
@@ -593,10 +641,14 @@ async function main() {
     }
   }
 
-  console.log("• Ẩn đánh giá vi phạm, xác nhận hoàn tiền, giỏ hàng đang dở");
-  await hideReviews(admin);
-  await confirmRefunds(admin);
-  await fillCarts(buyerList, products);
+  if (placedOrders.length) {
+    console.log("• Ẩn đánh giá vi phạm, xác nhận hoàn tiền, giỏ hàng đang dở");
+    await hideReviews(admin);
+    await confirmRefunds(admin);
+    await fillCarts(buyerList, products);
+  } else {
+    console.log("• Mọi kịch bản đã đủ đơn: không tạo gì thêm (thêm --force để tạo một bộ đơn mới).");
+  }
 
   console.log("\nTài khoản demo (cùng mật khẩu demo, xem .env.test):");
   console.log(`  ADMIN    ${admin.email}`);
@@ -607,6 +659,10 @@ async function main() {
   for (const buyer of buyerList) console.log(`  BUYER    ${buyer.account.email}  (${buyer.name}, ${buyer.zone})`);
   console.log("  BUYER    buyer.chua-xac-thuc@seed.vmarket.test (chưa xác thực) · buyer.bi-khoa@seed.vmarket.test (bị khoá)");
   console.log("\nXong:", { ...stats, requests: counters.requests });
+  if (stats.failed) {
+    console.error(`\n${stats.failed} đơn lỗi: chạy lại script để tạo tiếp các đơn còn thiếu.`);
+    process.exitCode = 1;
+  }
 }
 
 main().catch((error) => {
