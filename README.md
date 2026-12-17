@@ -5,12 +5,12 @@ Nền tảng thương mại điện tử đa người bán tích hợp AI — x�
 ## Kiến trúc tổng quan
 
 ```
-Web end-user (5173) ─┐
-Web Admin  (5174)   ─┼──> API Gateway (8080) ──> các service nghiệp vụ (Spring Boot)
-Mobile (React Native)┘         │                        │
-                               │                    Event Bus (RabbitMQ)
-                               ▼                        ▼
-                    JWT / Rate limit            AI services (FastAPI)
+Web (5173, có /admin) ─┐
+                       ├──> API Gateway (8080) ──> các service nghiệp vụ (Spring Boot)
+Mobile (Expo)         ─┘         │                        │
+                                 │                    Event Bus (RabbitMQ)
+                                 ▼                        ▼
+                      JWT / Rate limit            AI services (FastAPI)
 ```
 
 - Mọi request từ client đi qua **API Gateway** (định tuyến, xác thực JWT).
@@ -23,7 +23,9 @@ Mobile (React Native)┘         │                        │
 VMarket/
 ├── services/                  # Toàn bộ microservice (Maven multi-module)
 │   ├── pom.xml                # Parent POM - quản lý version chung (Boot/Cloud/Lombok)
-│   ├── mvnw                   # Maven Wrapper dùng chung (build từ đây cho cả 11 module)
+│   ├── mvnw                   # Maven Wrapper dùng chung (build từ đây cho cả 13 module)
+│   ├── shared-events/         # Thư viện định nghĩa sự kiện RabbitMQ dùng chung
+│   ├── shared-media/          # Thư viện dùng chung cho upload/kiểm tra ảnh (MinIO)
 │   ├── api-gateway/           # Spring Cloud Gateway (8080)
 │   ├── auth-service/          # Xác thực, phân quyền RBAC (8081, PostgreSQL)
 │   ├── user-service/          # Hồ sơ, sổ địa chỉ, đổi mật khẩu, Admin quản lý người dùng (8082, PostgreSQL)
@@ -38,27 +40,30 @@ VMarket/
 │   ├── ai-search-service/     # FR-SRCH-01–06 (8100, FastAPI + Elasticsearch + CPU PyTorch)
 │   ├── recommendation-service/# Gợi ý sản phẩm (8101, FastAPI + PostgreSQL + Redis)
 │   └── chatbot-service/       # Chatbot RAG (8102, FastAPI + MongoDB)
-├── frontend/                  # Web end-user (React + Vite, cổng 5173)
+├── frontend/                  # Web người dùng + trang quản trị /admin (React + Vite, cổng 5173)
+├── mobile/                    # App Android/iOS (React Native + Expo): người mua và shipper
+├── shared/delivery/           # Nguồn duy nhất cho nhãn trạng thái/khu giao hàng (sinh bản sao cho web, mobile, delivery-service)
 ├── .github/workflows/         # CI/CD - mỗi service một workflow riêng
 │   ├── service-ci.yml         # Reusable workflow: test + build image (dùng chung)
 │   └── <ten-service>.yml      # File gọi, trigger theo thư mục của service đó
-├── scripts/                   # Script quản lý dự án (vmarket.cmd, new-service.cmd)
+├── scripts/                   # Script quản lý dự án (vmarket.cmd, new-service.cmd, check-env...)
+│   └── seed-demo-data/        # Seed dữ liệu mẫu qua API thật (tài khoản, shop, sản phẩm, đơn...)
 ├── infra/                     # Cấu hình hạ tầng (init script PostgreSQL, logging/monitoring...)
 ├── docs/
 │   ├── SRS-VMarket.md         # Đặc tả yêu cầu
-│   ├── search-contract.json  # Contract Search dùng chung Python/Java/nginx
-│   ├── openapi/               # API contract Search và Product snapshot nội bộ
+│   ├── openapi/               # API contract (OpenAPI 3.1) của 14 service
+│   ├── event-bus.md           # Sự kiện RabbitMQ giữa các service
+│   ├── search-contract.json   # Contract Search dùng chung Python/Java/nginx
 │   └── templates/             # Template Dockerfile + CI/CD + .env cho service mới
-├── worklogs/                 # Công việc, kiểm chứng và giới hạn theo ticket/PR
-├── docker-compose.yml         # Hạ tầng dùng chung cho dev
+├── perf/                      # Kiểm thử hiệu năng (k6) theo NFR của SRS
+├── worklogs/                  # Công việc, kiểm chứng và giới hạn theo ticket/PR
+├── docker-compose.yml         # Hạ tầng + toàn bộ service cho dev
 └── CONTRIBUTING.md            # Quy ước branch/commit/PR
 ```
 
 Mỗi service trong `services/` là một đơn vị **độc lập**: có `Dockerfile`,
 `.env.example` / `.env.prod.example` và workflow CI riêng — build, test, đóng gói
 tách rời với các service khác.
-
-> Web Admin và Mobile (React Native) sẽ được thêm vào ở các sprint tiếp theo, cùng nằm ở thư mục gốc (`admin/`, `mobile/`).
 
 ## Yêu cầu môi trường
 
@@ -258,7 +263,7 @@ Gateway định tuyến theo prefix: `/api/auth/**` → auth-service, `/api/prod
 
 ```bash
 cd services
-.\mvnw.cmd test                   # chạy test cả 11 module một lệnh
+.\mvnw.cmd test                   # chạy test cả 13 module một lệnh
 .\mvnw.cmd clean package -DskipTests
 ```
 
@@ -318,6 +323,15 @@ env-consistency kiểm tra cả các file được sinh từ Search contract đ�
 AI Chatbot cũng có [workflow riêng](.github/workflows/chatbot-service.yml): unit/audit,
 MongoDB integration và Docker build.
 
+Các workflow còn lại:
+
+| Workflow | Làm gì |
+| -------- | ------ |
+| [`frontend`](.github/workflows/frontend.yml) | lint, prettier, unit test, build và e2e đăng nhập |
+| [`mobile`](.github/workflows/mobile.yml) | lint, prettier, jest, `expo-doctor`, `expo export` Android |
+| [`payment-flow`](.github/workflows/payment-flow.yml) | chạy thật order, payment, product để kiểm tra race trong luồng đặt hàng–thanh toán |
+| [`env-consistency`](.github/workflows/env-consistency.yml) | `.env` các service khớp nhau, file sinh từ Search contract không lệch |
+
 Mặc định pipeline **chỉ build image, chưa push lên registry** nên chưa cần khai báo
 secret nào. Khi nhóm chốt registry thì bật bằng cách bỏ comment vài dòng — xem
 [`docs/templates/README.md`](docs/templates/README.md).
@@ -359,6 +373,29 @@ không dính CORS. Đổi đích proxy bằng biến `API_GATEWAY_URL` trong `.e
 
 Trang chủ gọi `GET /api/auth/health` **qua gateway** — hiển thị "kết nối API thành công" khi gateway + auth-service đang chạy.
 
+Trang quản trị nằm trong cùng frontend tại `/admin`, cần đăng nhập bằng tài khoản có vai trò `ADMIN`.
+
+## Chạy app mobile
+
+App Android/iOS ở `mobile/` (React Native + Expo): tài khoản `SHIPPER` vào phân hệ giao hàng, các
+tài khoản khác vào giao diện người mua. Cách cài, cấu hình `EXPO_PUBLIC_API_URL` và build thử xem
+[README Mobile](mobile/README.md).
+
+## Dữ liệu mẫu
+
+`scripts/seed-demo-data/` tạo dữ liệu mẫu qua API thật (đăng ký, mở shop, duyệt, đặt hàng, giao hàng,
+đánh giá...), phủ mọi trạng thái chính để test từng màn hình. Cần stack đang chạy
+(`docker compose --profile search up -d`) và Node.js 18+.
+
+```bash
+# Đặt mật khẩu demo chung trước: DEMO_PASSWORD trong scripts/seed-demo-data/.env.test (không commit)
+node scripts/seed-demo-data/seed.mjs          # danh mục, shop, sản phẩm
+node scripts/seed-demo-data/seed-flows.mjs    # tài khoản, đơn hàng, giao hàng, trả hàng, đánh giá, giỏ hàng
+```
+
+Chi tiết và tuỳ chọn: [README seed](scripts/seed-demo-data/README.md). Danh sách tài khoản và cách
+đặt/đổi mật khẩu demo: [ACCOUNTS.md](scripts/seed-demo-data/ACCOUNTS.md).
+
 ## Kiểm tra cài đặt thành công
 
 | Đối tượng | Cách kiểm                                             | Kết quả mong đợi            |
@@ -381,6 +418,13 @@ Trang chủ gọi `GET /api/auth/health` **qua gateway** — hiển thị "kết
 ## Tài liệu
 
 - [SRS — Đặc tả yêu cầu](docs/SRS-VMarket.md)
+- [API contract (OpenAPI) của các service](docs/openapi/README.md)
+- [Event bus — sự kiện RabbitMQ](docs/event-bus.md)
+- [Delivery Service](docs/delivery-service.md)
+- [Khôi phục outbox](docs/outbox-recovery.md)
+- [README Mobile](mobile/README.md)
+- [Dữ liệu mẫu](scripts/seed-demo-data/README.md) và [tài khoản demo](scripts/seed-demo-data/ACCOUNTS.md)
+- [Kiểm thử hiệu năng (k6)](perf/README.md)
 - [Quy ước git/commit/PR](CONTRIBUTING.md)
 - [Template Dockerfile + CI/CD cho service mới](docs/templates/README.md)
 - [README Auth Service](services/auth-service/README.md)

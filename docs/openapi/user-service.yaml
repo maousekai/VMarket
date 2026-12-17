@@ -1,0 +1,1378 @@
+# Sinh từ springdoc (/v3/api-docs) của user-service + bổ sung mô tả, bảo mật.
+openapi: 3.1.0
+info:
+  title: VMarket User Service API
+  version: 1.0.0
+  description: Hồ sơ cá nhân (FR-USER-01), sổ địa chỉ giao hàng (FR-USER-02), đổi mật khẩu (FR-USER-03) và Admin
+    quản lý người dùng — tìm kiếm, khoá / mở khoá (FR-USER-04). Mật khẩu và trạng thái khoá do auth-service lưu,
+    user-service gọi API nội bộ của auth-service.
+servers:
+- url: http://localhost:8080
+  description: API Gateway (client web/mobile gọi qua đây)
+- url: http://localhost:8082
+  description: Gọi trực tiếp user-service (service nội bộ, debug)
+tags:
+- name: Address Book
+- name: Admin - Users
+- name: Health
+- name: Internal - Profiles
+- name: User Profile
+paths:
+  /api/users:
+    get:
+      tags:
+      - Admin - Users
+      summary: Tìm kiếm / liệt kê người dùng (FR-USER-04)
+      description: Một ô tìm kiếm khớp một phần email, username, họ tên hoặc số điện thoại (không phân biệt hoa
+        thường). Bỏ trống `q` để liệt kê tất cả. Lọc theo `status`. Sắp xếp tài khoản mới tạo trước. Liệt kê cả
+        người chưa từng mở trang hồ sơ (khi đó fullName/phone/avatarUrl = null). Từ khoá khớp hơn 500 hồ sơ theo
+        họ tên / SĐT → 400 SEARCH_TOO_BROAD (không trả kết quả thiếu).
+      operationId: search
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: q
+        in: query
+        description: 'Từ khoá: email, username, họ tên hoặc số điện thoại'
+        required: false
+        schema:
+          type: string
+          maxLength: 100
+          minLength: 0
+      - name: status
+        in: query
+        description: ACTIVE = đang hoạt động, LOCKED = bị Admin khoá; bỏ trống = tất cả
+        required: false
+        schema:
+          type: string
+          enum:
+          - ACTIVE
+          - LOCKED
+      - name: page
+        in: query
+        description: Trang, đánh số từ 0
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+          minimum: 0
+      - name: size
+        in: query
+        description: Số bản ghi mỗi trang, tối đa 100
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+          maximum: 100
+          minimum: 1
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageResponse'
+        '400':
+          description: Tham số không hợp lệ (VALIDATION_ERROR) / từ khoá quá rộng (SEARCH_TOO_BROAD)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Thiếu hoặc sai access token (UNAUTHORIZED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không phải ADMIN (FORBIDDEN), hoặc Admin đã bị khoá / thu hồi vai trò dù access token còn
+            hạn (ADMIN_ACCESS_REVOKED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: auth-service lỗi (AUTH_SERVICE_ERROR)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Chưa gọi tới được auth-service (AUTH_SERVICE_UNAVAILABLE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '504':
+          description: auth-service phản hồi quá chậm, chưa rõ kết quả (AUTH_SERVICE_TIMEOUT) — tải lại danh sách
+            để kiểm tra; thao tác lặp lại được nên thử lại an toàn
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/users/health:
+    get:
+      tags:
+      - Health
+      summary: Kiểm tra tình trạng service
+      description: Gọi trực tiếp service thì không cần token; qua gateway vẫn cần access token.
+      operationId: health
+      security:
+      - {}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/users/me:
+    get:
+      tags:
+      - User Profile
+      summary: Xem hồ sơ của tôi (FR-USER-01)
+      description: Trả về hồ sơ của người dùng đang đăng nhập. Lần gọi đầu tiên sẽ tự tạo hồ sơ rỗng nên endpoint
+        này không bao giờ trả 404.
+      operationId: getMyProfile
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileResponse'
+        '401':
+          description: Thiếu hoặc sai access token (UNAUTHORIZED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    put:
+      tags:
+      - User Profile
+      summary: Cập nhật hồ sơ của tôi (FR-USER-01)
+      description: 'THAY THẾ toàn bộ hồ sơ: trường không gửi (hoặc gửi null) sẽ bị xoá, không phải giữ nguyên giá
+        trị cũ. Client nên gửi lại cả những trường không đổi.'
+      operationId: updateMyProfile
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        description: Tuỳ chọn. Gửi lại cùng một key sẽ nhận lại đúng response của lần gọi trước thay vì tạo thêm
+          dữ liệu trùng — dùng khi client tự thử lại sau khi hết thời gian chờ.
+        required: false
+        schema:
+          type: string
+          maxLength: 200
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProfileRequest'
+        required: true
+      responses:
+        '200':
+          description: Cập nhật thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileResponse'
+        '400':
+          description: Dữ liệu không hợp lệ (VALIDATION_ERROR) hoặc body sai JSON (MALFORMED_REQUEST)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Thiếu hoặc sai access token (UNAUTHORIZED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/users/me/addresses:
+    get:
+      tags:
+      - Address Book
+      summary: Danh sách địa chỉ của tôi
+      description: Địa chỉ mặc định luôn đứng đầu, sau đó tới địa chỉ mới thêm gần nhất.
+      operationId: list
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AddressResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      tags:
+      - Address Book
+      summary: Thêm địa chỉ mới
+      description: Địa chỉ ĐẦU TIÊN của người dùng tự động trở thành địa chỉ mặc định.
+      operationId: create
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        description: Tuỳ chọn. Gửi lại cùng một key sẽ nhận lại đúng response của lần gọi trước thay vì tạo thêm
+          dữ liệu trùng — dùng khi client tự thử lại sau khi hết thời gian chờ.
+        required: false
+        schema:
+          type: string
+          maxLength: 200
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddressRequest'
+        required: true
+      responses:
+        '201':
+          description: Đã thêm
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddressResponse'
+        '400':
+          description: Dữ liệu không hợp lệ (VALIDATION_ERROR)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Hai request cùng thêm địa chỉ ĐẦU TIÊN, cả hai cùng xin cờ mặc định (DEFAULT_ADDRESS_CONFLICT)
+            — gửi lại là xong
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/users/me/addresses/{addressId}:
+    get:
+      tags:
+      - Address Book
+      summary: Xem chi tiết một địa chỉ
+      operationId: get
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: addressId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddressResponse'
+        '404':
+          description: Không tìm thấy địa chỉ (ADDRESS_NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    put:
+      tags:
+      - Address Book
+      summary: Sửa một địa chỉ
+      description: KHÔNG đổi cờ mặc định — dùng endpoint /default cho việc đó.
+      operationId: update
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: addressId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        description: Tuỳ chọn. Gửi lại cùng một key sẽ nhận lại đúng response của lần gọi trước thay vì tạo thêm
+          dữ liệu trùng — dùng khi client tự thử lại sau khi hết thời gian chờ.
+        required: false
+        schema:
+          type: string
+          maxLength: 200
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddressRequest'
+        required: true
+      responses:
+        '200':
+          description: Đã cập nhật
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddressResponse'
+        '400':
+          description: Dữ liệu không hợp lệ (VALIDATION_ERROR)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Không tìm thấy địa chỉ (ADDRESS_NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags:
+      - Address Book
+      summary: Xoá một địa chỉ
+      description: Nếu xoá đúng địa chỉ đang là mặc định và vẫn còn địa chỉ khác, địa chỉ mới nhất còn lại sẽ tự
+        trở thành mặc định.
+      operationId: delete
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: addressId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        description: Tuỳ chọn. Gửi lại cùng một key sẽ nhận lại đúng response của lần gọi trước thay vì tạo thêm
+          dữ liệu trùng — dùng khi client tự thử lại sau khi hết thời gian chờ.
+        required: false
+        schema:
+          type: string
+          maxLength: 200
+      responses:
+        '204':
+          description: Đã xoá
+        '404':
+          description: Không tìm thấy địa chỉ (ADDRESS_NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Bước chỉ định mặc định mới đụng một thao tác đổi mặc định chạy song song (DEFAULT_ADDRESS_CONFLICT)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/users/me/addresses/{addressId}/default:
+    put:
+      tags:
+      - Address Book
+      summary: Đặt địa chỉ mặc định (FR-USER-02)
+      description: Đặt địa chỉ này làm mặc định và tự gỡ cờ mặc định của địa chỉ trước đó. Gọi lại trên địa chỉ
+        đã là mặc định thì không đổi gì (idempotent).
+      operationId: setDefault
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: addressId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        description: Tuỳ chọn. Gửi lại cùng một key sẽ nhận lại đúng response của lần gọi trước thay vì tạo thêm
+          dữ liệu trùng — dùng khi client tự thử lại sau khi hết thời gian chờ.
+        required: false
+        schema:
+          type: string
+          maxLength: 200
+      responses:
+        '200':
+          description: Đã đặt mặc định
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddressResponse'
+        '404':
+          description: Không tìm thấy địa chỉ (ADDRESS_NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Hai thao tác đặt mặc định chạy song song (DEFAULT_ADDRESS_CONFLICT)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/users/me/avatar:
+    post:
+      tags:
+      - User Profile
+      summary: Tải ảnh đại diện lên kho ảnh
+      description: 'Nhận JPEG/PNG/WebP tối đa 2 MB, tự cắt vuông 512×512 và trả URL công khai. Endpoint KHÔNG ghi
+        vào hồ sơ: gọi PUT /api/users/me với URL này khi người dùng bấm Lưu.'
+      operationId: uploadAvatar
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        description: Tuỳ chọn. Gửi lại cùng một key sẽ nhận lại đúng response của lần gọi trước thay vì tạo thêm
+          dữ liệu trùng — dùng khi client tự thử lại sau khi hết thời gian chờ.
+        required: false
+        schema:
+          type: string
+          maxLength: 200
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+              required:
+              - file
+      responses:
+        '200':
+          description: Đã tải lên
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaUploadResponse'
+        '400':
+          description: Thiếu file, quá dung lượng hoặc sai định dạng (MEDIA_*)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Kho ảnh không khả dụng (MEDIA_STORAGE_UNAVAILABLE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/users/me/media:
+    delete:
+      tags:
+      - User Profile
+      summary: Xoá ảnh đại diện vừa tải lên
+      description: Chỉ xoá được ảnh thuộc thư mục avatars/{userId} của chính người dùng. Dùng để dọn ảnh khi lưu
+        hồ sơ thất bại; URL ngoài hệ thống bị bỏ qua. Ảnh đang là avatar của hồ sơ sẽ bị từ chối.
+      operationId: deleteMedia
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: url
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        description: Tuỳ chọn. Gửi lại cùng một key sẽ nhận lại đúng response của lần gọi trước thay vì tạo thêm
+          dữ liệu trùng — dùng khi client tự thử lại sau khi hết thời gian chờ.
+        required: false
+        schema:
+          type: string
+          maxLength: 200
+      responses:
+        '204':
+          description: Đã xoá (hoặc ảnh không còn)
+        '400':
+          description: URL không hợp lệ (INVALID_MEDIA_URL)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Ảnh đang được hồ sơ tham chiếu (MEDIA_IN_USE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Kho ảnh không khả dụng (MEDIA_STORAGE_UNAVAILABLE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/users/me/password:
+    put:
+      tags:
+      - User Profile
+      summary: Đổi mật khẩu (FR-USER-03)
+      description: 'Yêu cầu mật khẩu hiện tại. Nhập sai 5 lần liên tiếp (tính chung với đăng nhập sai) → tài khoản
+        bị khoá tạm 15 phút. Đổi thành công → mọi phiên đăng nhập (refresh token) bị thu hồi: client nên đăng nhập
+        lại bằng mật khẩu mới. Tài khoản tạo qua OTP chưa có mật khẩu phải dùng Quên mật khẩu để đặt lần đầu. LƯU
+        Ý: gặp 504 PASSWORD_CHANGE_UNKNOWN thì KHÔNG gửi lại request — mật khẩu có thể đã đổi, gửi lại bằng mật
+        khẩu cũ chỉ làm tăng bộ đếm khoá.'
+      operationId: changePassword
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        description: Tuỳ chọn. Gửi lại cùng một key sẽ nhận lại đúng response của lần gọi trước thay vì tạo thêm
+          dữ liệu trùng — dùng khi client tự thử lại sau khi hết thời gian chờ.
+        required: false
+        schema:
+          type: string
+          maxLength: 200
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+        required: true
+      responses:
+        '200':
+          description: Đổi thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '400':
+          description: VALIDATION_ERROR / INVALID_CURRENT_PASSWORD / PASSWORD_UNCHANGED / PASSWORD_NOT_SET
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Thiếu hoặc sai access token (UNAUTHORIZED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '423':
+          description: Khoá tạm do nhập sai nhiều lần (ACCOUNT_LOCKED) hoặc bị Admin khoá (ACCOUNT_SUSPENDED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Chưa gọi tới được auth-service (AUTH_SERVICE_UNAVAILABLE) — thao tác chắc chắn chưa chạy,
+            thử lại được
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '504':
+          description: Đã gọi tới auth-service nhưng không rõ kết quả (PASSWORD_CHANGE_UNKNOWN) — ĐỪNG thử lại ngay,
+            hãy đăng nhập bằng mật khẩu MỚI để biết nó đã đổi chưa
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/users/{userId}:
+    get:
+      tags:
+      - Admin - Users
+      summary: Xem chi tiết một người dùng (FR-USER-04)
+      operationId: get_1
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[0-9A-Za-z]{26}$
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUserResponse'
+        '400':
+          description: userId sai định dạng (VALIDATION_ERROR)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không phải ADMIN (FORBIDDEN), hoặc Admin đã bị khoá / thu hồi vai trò dù access token còn
+            hạn (ADMIN_ACCESS_REVOKED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Không có tài khoản (USER_NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/users/{userId}/activities:
+    get:
+      tags:
+      - Admin - Users
+      summary: Lịch sử hoạt động cơ bản của một người dùng (FR-USER-04)
+      description: 'Các sự kiện làm đổi trạng thái tài khoản, mới nhất trước: Admin khoá (kèm Admin thực hiện và
+        lý do) / mở khoá, khoá tạm do nhập sai mật khẩu 5 lần, đổi / đặt lại mật khẩu. Mở khoá không xoá lịch sử
+        các lần khoá trước.'
+      operationId: activities
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[0-9A-Za-z]{26}$
+      - name: page
+        in: query
+        description: Trang, đánh số từ 0
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+          minimum: 0
+      - name: size
+        in: query
+        description: Số bản ghi mỗi trang, tối đa 100
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+          maximum: 100
+          minimum: 1
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageResponse'
+        '400':
+          description: userId / tham số phân trang sai (VALIDATION_ERROR)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không phải ADMIN (FORBIDDEN), hoặc Admin đã bị khoá / thu hồi vai trò dù access token còn
+            hạn (ADMIN_ACCESS_REVOKED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Không có tài khoản (USER_NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/users/{userId}/lock:
+    put:
+      tags:
+      - Admin - Users
+      summary: Khoá tài khoản (FR-USER-04)
+      description: Người bị khoá không đăng nhập / làm mới phiên được nữa (423 ACCOUNT_SUSPENDED); mọi refresh token
+        bị thu hồi ngay. Access token đang còn hạn (≤ 15 phút) vẫn dùng được tới khi hết hạn — nhưng KHÔNG dùng
+        được cho thao tác quản trị (auth-service kiểm tra lại theo CSDL). Gọi lại trên tài khoản đã khoá thì giữ
+        nguyên lần khoá đầu (idempotent).
+      operationId: lock
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[0-9A-Za-z]{26}$
+      - name: Idempotency-Key
+        in: header
+        description: Tuỳ chọn. Gửi lại cùng một key sẽ nhận lại đúng response của lần gọi trước thay vì tạo thêm
+          dữ liệu trùng — dùng khi client tự thử lại sau khi hết thời gian chờ.
+        required: false
+        schema:
+          type: string
+          maxLength: 200
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LockUserRequest'
+        required: true
+      responses:
+        '200':
+          description: Đã khoá
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUserResponse'
+        '400':
+          description: Thiếu lý do / userId sai định dạng (VALIDATION_ERROR), tự khoá mình (CANNOT_LOCK_SELF)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không phải ADMIN (FORBIDDEN), hoặc Admin đã bị khoá / thu hồi vai trò dù access token còn
+            hạn (ADMIN_ACCESS_REVOKED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Không có tài khoản (USER_NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/users/{userId}/unlock:
+    put:
+      tags:
+      - Admin - Users
+      summary: Mở khoá tài khoản (FR-USER-04)
+      description: Gỡ khoá của Admin và cả khoá tạm 15 phút do đăng nhập sai. Idempotent. Admin đang bị khoá không
+        tự mở khoá được bằng access token cũ (403 ADMIN_ACCESS_REVOKED).
+      operationId: unlock
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[0-9A-Za-z]{26}$
+      - name: Idempotency-Key
+        in: header
+        description: Tuỳ chọn. Gửi lại cùng một key sẽ nhận lại đúng response của lần gọi trước thay vì tạo thêm
+          dữ liệu trùng — dùng khi client tự thử lại sau khi hết thời gian chờ.
+        required: false
+        schema:
+          type: string
+          maxLength: 200
+      responses:
+        '200':
+          description: Đã mở khoá
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUserResponse'
+        '400':
+          description: userId sai định dạng (VALIDATION_ERROR)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không phải ADMIN (FORBIDDEN), hoặc Admin đã bị khoá / thu hồi vai trò dù access token còn
+            hạn (ADMIN_ACCESS_REVOKED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Không có tài khoản (USER_NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /internal/users/profiles:
+    post:
+      tags:
+      - Internal - Profiles
+      summary: Tạo/lấy hồ sơ người dùng theo lô (service khác gọi)
+      description: '**Nội bộ (service-to-service):** gateway không mở route này; gọi trực tiếp `http://<user-service>:8082`
+        kèm `X-Internal-Api-Key`.'
+      operationId: profiles
+      security:
+      - internalApiKey: []
+      x-internal: true
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        description: Tuỳ chọn. Gửi lại cùng một key sẽ nhận lại đúng response của lần gọi trước thay vì tạo thêm
+          dữ liệu trùng — dùng khi client tự thử lại sau khi hết thời gian chờ.
+        required: false
+        schema:
+          type: string
+          maxLength: 200
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileBatchRequest'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserProfileSummaryResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+components:
+  schemas:
+    AdminUserResponse:
+      type: object
+      description: Người dùng dưới góc nhìn Admin
+      properties:
+        userId:
+          type: string
+          example: 01JBQ9YDX7K3M8N5P2R4T6V8W0
+        email:
+          type: string
+          example: an.nguyen@example.com
+        username:
+          type: string
+          example: an.nguyen
+        roles:
+          type: array
+          example:
+          - BUYER
+          items:
+            type: string
+        emailVerified:
+          type: boolean
+          description: Đã xác thực email chưa
+        status:
+          type: string
+          description: LOCKED = bị Admin khoá
+          enum:
+          - ACTIVE
+          - LOCKED
+          example: ACTIVE
+        lockedAt:
+          type: string
+          format: date-time
+          description: Thời điểm Admin khoá (null nếu ACTIVE)
+        lockReason:
+          type: string
+          example: Spam đánh giá sản phẩm nhiều lần
+        lockedBy:
+          type: string
+          description: userId của Admin đã khoá
+        loginLockedUntil:
+          type: string
+          format: date-time
+          description: Khoá tạm do đăng nhập sai 5 lần, tới thời điểm này (null = không khoá tạm). Mở khoá cũng
+            gỡ khoá tạm này.
+        fullName:
+          type: string
+          example: Nguyễn Văn An
+        phone:
+          type: string
+          example: 0912345678
+        avatarUrl:
+          type: string
+          example: https://cdn.vmarket.vn/avatars/an.jpg
+        createdAt:
+          type: string
+          format: date-time
+          description: Thời điểm tạo tài khoản
+    Error:
+      type: object
+      properties:
+        code:
+          type: string
+          example: VALIDATION_ERROR
+        message:
+          type: string
+          example: Dữ liệu đầu vào không hợp lệ
+        details:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+    ErrorResponse:
+      type: object
+      description: Body lỗi chuẩn
+      properties:
+        error:
+          $ref: '#/components/schemas/Error'
+    FieldError:
+      type: object
+      properties:
+        field:
+          type: string
+          example: phone
+        message:
+          type: string
+          example: Số điện thoại không đúng định dạng
+    LockUserRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          example: Spam đánh giá sản phẩm nhiều lần
+          maxLength: 500
+          minLength: 0
+      required:
+      - reason
+    UpdateProfileRequest:
+      type: object
+      description: Trạng thái ĐẦY ĐỦ của hồ sơ sau cập nhật. Trường để trống sẽ bị xoá.
+      properties:
+        fullName:
+          type: string
+          example: Nguyễn Văn An
+          maxLength: 100
+          minLength: 0
+        avatarUrl:
+          type: string
+          example: https://cdn.vmarket.vn/avatars/an.jpg
+          maxLength: 500
+          minLength: 0
+          pattern: ^$|^https?://.+
+        phone:
+          type: string
+          description: 'Số di động Việt Nam: 0xxxxxxxxx hoặc +84xxxxxxxxx'
+          example: 0912345678
+          pattern: ^$|^(0\d{9}|\+84\d{9})$
+        dateOfBirth:
+          type: string
+          format: date
+          example: '2003-05-17'
+        gender:
+          type: string
+          description: MALE, FEMALE, OTHER hoặc UNDISCLOSED
+          enum:
+          - MALE
+          - FEMALE
+          - OTHER
+          - UNDISCLOSED
+          example: MALE
+    ProfileResponse:
+      type: object
+      description: Hồ sơ cá nhân
+      properties:
+        userId:
+          type: string
+          description: userId do Identity Service cấp
+          example: 01JBQ9YDX7K3M8N5P2R4T6V8W0
+        fullName:
+          type: string
+          example: Nguyễn Văn An
+        avatarUrl:
+          type: string
+          example: https://cdn.vmarket.vn/avatars/an.jpg
+        phone:
+          type: string
+          example: 0912345678
+        dateOfBirth:
+          type: string
+          format: date
+          example: '2003-05-17'
+        gender:
+          type: string
+          enum:
+          - MALE
+          - FEMALE
+          - OTHER
+          - UNDISCLOSED
+          example: MALE
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ChangePasswordRequest:
+      type: object
+      properties:
+        currentPassword:
+          type: string
+          example: Abcd1234@
+          maxLength: 72
+          minLength: 0
+        newPassword:
+          type: string
+          description: 8–32 ký tự, ít nhất 1 chữ hoa, 1 số và 1 ký tự đặc biệt
+          example: Xyz98765#
+          minLength: 1
+          pattern: ^(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,32}$
+      required:
+      - currentPassword
+      - newPassword
+    MessageResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          example: Đổi mật khẩu thành công
+    AddressRequest:
+      type: object
+      description: Dữ liệu địa chỉ giao hàng
+      properties:
+        recipientName:
+          type: string
+          description: Có thể khác chủ tài khoản
+          example: Nguyễn Văn An
+          maxLength: 100
+          minLength: 0
+        phone:
+          type: string
+          example: 0912345678
+          minLength: 1
+          pattern: ^(0\d{9}|\+84\d{9})$
+        province:
+          type: string
+          example: Đà Nẵng
+          maxLength: 100
+          minLength: 0
+        district:
+          type: string
+          description: 'Không bắt buộc: từ 01/07/2025 Đà Nẵng đã bỏ cấp quận/huyện nên địa chỉ mới chỉ cần tỉnh/thành
+            và phường/xã. Giữ lại để tương thích với địa chỉ cũ; để trống hoặc bỏ qua thì lưu null.'
+          example: Hải Châu
+          maxLength: 100
+          minLength: 0
+        ward:
+          type: string
+          example: Thạch Thang
+          maxLength: 100
+          minLength: 0
+        streetAddress:
+          type: string
+          description: Số nhà, tên đường, toà nhà
+          example: 54 Nguyễn Lương Bằng
+          maxLength: 255
+          minLength: 0
+        note:
+          type: string
+          example: Gọi trước khi giao
+          maxLength: 255
+          minLength: 0
+        latitude:
+          type: number
+          format: double
+          description: Vĩ độ điểm giao người mua chọn trên bản đồ (không bắt buộc)
+          example: 16.0678
+          maximum: 90
+          minimum: -90
+        longitude:
+          type: number
+          format: double
+          description: Kinh độ điểm giao (không bắt buộc, đi cùng vĩ độ)
+          example: 108.2208
+          maximum: 180
+          minimum: -180
+      required:
+      - phone
+      - province
+      - recipientName
+      - streetAddress
+      - ward
+    AddressResponse:
+      type: object
+      description: Địa chỉ giao hàng
+      properties:
+        id:
+          type: string
+          example: 01JBQ9YDX7K3M8N5P2R4T6V8W0
+        recipientName:
+          type: string
+          example: Nguyễn Văn An
+        phone:
+          type: string
+          example: 0912345678
+        province:
+          type: string
+          example: Đà Nẵng
+        district:
+          type: string
+          example: Hải Châu
+        ward:
+          type: string
+          example: Thạch Thang
+        streetAddress:
+          type: string
+          example: 54 Nguyễn Lương Bằng
+        note:
+          type: string
+          example: Gọi trước khi giao
+        isDefault:
+          type: boolean
+          description: Địa chỉ mặc định khi đặt hàng
+          example: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        latitude:
+          type: number
+          format: double
+          description: Toạ độ điểm giao (null nếu chưa chọn trên bản đồ)
+        longitude:
+          type: number
+          format: double
+    ProfileBatchRequest:
+      type: object
+      properties:
+        userIds:
+          type: array
+          items:
+            type: string
+            maxLength: 26
+            minLength: 0
+          maxItems: 100
+          minItems: 0
+      required:
+      - userIds
+    UserProfileSummaryResponse:
+      type: object
+      properties:
+        userId:
+          type: string
+        fullName:
+          type: string
+        avatarUrl:
+          type: string
+    MediaUploadResponse:
+      type: object
+      properties:
+        url:
+          type: string
+    PageResponse:
+      type: object
+      description: Kết quả phân trang
+      properties:
+        items:
+          type: array
+          items: {}
+        page:
+          type: integer
+          format: int32
+          description: Trang hiện tại, đánh số từ 0
+          example: 0
+        size:
+          type: integer
+          format: int32
+          example: 20
+        totalElements:
+          type: integer
+          format: int64
+          description: Tổng số bản ghi khớp điều kiện
+          example: 137
+        totalPages:
+          type: integer
+          format: int32
+          example: 7
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        service:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token do auth-service cấp (POST /api/auth/login). Gateway xác thực rồi chuyển header X-User-*
+        xuống service.
+    internalApiKey:
+      type: apiKey
+      in: header
+      name: X-Internal-Api-Key
+      description: Khoá nội bộ service-to-service (INTERNAL_API_KEY). Gateway luôn chặn /internal/**.

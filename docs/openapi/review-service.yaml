@@ -1,0 +1,1129 @@
+# Sinh từ springdoc (/v3/api-docs) của review-service + bổ sung mô tả, bảo mật.
+openapi: 3.1.0
+info:
+  title: VMarket Review Service API
+  version: 1.0.0
+servers:
+- url: http://localhost:8080
+  description: API Gateway (client web/mobile gọi qua đây)
+- url: http://localhost:8089
+  description: Gọi trực tiếp review-service (service nội bộ, debug)
+tags:
+- name: Admin review outbox
+- name: Admin reviews
+- name: Health
+- name: Review media
+- name: Reviews
+- name: Seller reviews
+paths:
+  /api/reviews:
+    post:
+      tags:
+      - Reviews
+      summary: Viết đánh giá cho sản phẩm trong đơn đã hoàn thành
+      description: '**Vai trò:** BUYER.
+
+
+        1–5 sao, tối đa 5 ảnh. Mỗi sản phẩm trong một đơn chỉ đánh giá được một lần (409 REVIEW_ALREADY_EXISTS).'
+      operationId: create
+      security:
+      - bearerAuth: []
+      x-roles:
+      - BUYER
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReviewRequest'
+        required: true
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/reviews/admin:
+    get:
+      tags:
+      - Admin reviews
+      summary: Tìm đánh giá theo trạng thái / sản phẩm / gian hàng
+      description: '**Vai trò:** ADMIN.'
+      operationId: search
+      security:
+      - bearerAuth: []
+      x-roles:
+      - ADMIN
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - VISIBLE
+          - HIDDEN
+          - RETURNED
+      - name: productId
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: shopId
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageResponseReviewResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/reviews/admin/outbox/dead:
+    get:
+      tags:
+      - Admin review outbox
+      summary: Danh sách sự kiện DEAD (cũ nhất trước)
+      description: '**Vai trò:** ADMIN.'
+      operationId: dead
+      security:
+      - bearerAuth: []
+      x-roles:
+      - ADMIN
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+          minimum: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+          maximum: 100
+          minimum: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DeadEvent'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/reviews/admin/outbox/replay-dead:
+    post:
+      tags:
+      - Admin review outbox
+      summary: Phát lại toàn bộ sự kiện DEAD (sau khi broker đã hồi phục)
+      description: '**Vai trò:** ADMIN.'
+      operationId: replayAll
+      security:
+      - bearerAuth: []
+      x-roles:
+      - ADMIN
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Replay'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: integer
+                  format: int32
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/reviews/admin/outbox/status:
+    get:
+      tags:
+      - Admin review outbox
+      summary: Số sự kiện đang chờ / DEAD
+      description: '**Vai trò:** ADMIN.'
+      operationId: status
+      security:
+      - bearerAuth: []
+      x-roles:
+      - ADMIN
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Status'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/reviews/admin/outbox/{id}/replay:
+    post:
+      tags:
+      - Admin review outbox
+      summary: Phát lại một sự kiện DEAD
+      description: '**Vai trò:** ADMIN.'
+      operationId: replay
+      security:
+      - bearerAuth: []
+      x-roles:
+      - ADMIN
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Replay'
+        required: true
+      responses:
+        '204':
+          description: No Content
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/reviews/admin/{reviewId}/hide:
+    post:
+      tags:
+      - Admin reviews
+      summary: Ẩn đánh giá vi phạm
+      description: '**Vai trò:** ADMIN.
+
+
+        Đánh giá bị ẩn không hiển thị công khai và không tính vào điểm trung bình.'
+      operationId: hide
+      security:
+      - bearerAuth: []
+      x-roles:
+      - ADMIN
+      parameters:
+      - name: reviewId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HideReviewRequest'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/reviews/admin/{reviewId}/restore:
+    post:
+      tags:
+      - Admin reviews
+      summary: Khôi phục đánh giá đã ẩn
+      description: '**Vai trò:** ADMIN.'
+      operationId: restore
+      security:
+      - bearerAuth: []
+      x-roles:
+      - ADMIN
+      parameters:
+      - name: reviewId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/reviews/health:
+    get:
+      tags:
+      - Health
+      summary: Kiểm tra tình trạng service
+      description: Gọi trực tiếp service thì không cần token; qua gateway vẫn cần access token.
+      operationId: health
+      security:
+      - {}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/reviews/me:
+    get:
+      tags:
+      - Reviews
+      summary: Đánh giá của tôi (mới nhất trước)
+      description: '**Vai trò:** BUYER.
+
+
+        Truyền orderId để biết sản phẩm nào trong đơn đã được đánh giá.'
+      operationId: myReviews
+      security:
+      - bearerAuth: []
+      x-roles:
+      - BUYER
+      parameters:
+      - name: orderId
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 10
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageResponseReviewResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/reviews/media:
+    post:
+      tags:
+      - Review media
+      summary: Tải một ảnh đánh giá lên kho ảnh
+      description: '**Vai trò:** BUYER.
+
+
+        JPEG/PNG/WebP tối đa 5 MB, thu nhỏ về tối đa 1600×1600 JPEG. Trả URL để gửi kèm imageUrls.'
+      operationId: upload
+      security:
+      - bearerAuth: []
+      x-roles:
+      - BUYER
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+              required:
+              - file
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaUploadResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags:
+      - Review media
+      summary: Xoá ảnh đã tải lên nhưng chưa gửi kèm đánh giá nào
+      description: '**Vai trò:** BUYER.'
+      operationId: delete
+      security:
+      - bearerAuth: []
+      x-roles:
+      - BUYER
+      parameters:
+      - name: url
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: No Content
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/reviews/products/{productId}:
+    get:
+      tags:
+      - Reviews
+      summary: Danh sách đánh giá công khai của sản phẩm (mới nhất trước)
+      operationId: productReviews
+      security:
+      - {}
+      parameters:
+      - name: productId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: rating
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 10
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageResponseReviewResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/reviews/products/{productId}/summary:
+    get:
+      tags:
+      - Reviews
+      summary: Điểm trung bình, số lượt và phân bố sao của sản phẩm
+      operationId: productSummary
+      security:
+      - {}
+      parameters:
+      - name: productId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RatingSummary'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/reviews/seller:
+    get:
+      tags:
+      - Seller reviews
+      summary: Đánh giá thuộc gian hàng của tôi (mới nhất trước)
+      description: '**Vai trò:** SELLER.'
+      operationId: myShopReviews
+      security:
+      - bearerAuth: []
+      x-roles:
+      - SELLER
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - VISIBLE
+          - HIDDEN
+          - RETURNED
+      - name: rating
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+      - name: replied
+        in: query
+        description: true = đã phản hồi, false = chưa phản hồi; bỏ trống = tất cả
+        required: false
+        schema:
+          type: boolean
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 10
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageResponseReviewResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/reviews/seller/{reviewId}/reply:
+    put:
+      tags:
+      - Seller reviews
+      summary: Tạo hoặc sửa phản hồi công khai cho một đánh giá
+      description: '**Vai trò:** SELLER.'
+      operationId: reply
+      security:
+      - bearerAuth: []
+      x-roles:
+      - SELLER
+      parameters:
+      - name: reviewId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SellerReplyRequest'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags:
+      - Seller reviews
+      summary: Xoá phản hồi của tôi
+      description: '**Vai trò:** SELLER.'
+      operationId: deleteReply
+      security:
+      - bearerAuth: []
+      x-roles:
+      - SELLER
+      parameters:
+      - name: reviewId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: No Content
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không đủ vai trò
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/reviews/shops/{shopId}:
+    get:
+      tags:
+      - Reviews
+      summary: Danh sách đánh giá công khai của gian hàng (mới nhất trước)
+      operationId: shopReviews
+      security:
+      - {}
+      parameters:
+      - name: shopId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: rating
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 10
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageResponseReviewResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/reviews/shops/{shopId}/summary:
+    get:
+      tags:
+      - Reviews
+      summary: Điểm trung bình, số lượt và phân bố sao của gian hàng
+      operationId: shopSummary
+      security:
+      - {}
+      parameters:
+      - name: shopId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RatingSummary'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+components:
+  schemas:
+    SellerReplyRequest:
+      type: object
+      properties:
+        content:
+          type: string
+          example: Cảm ơn bạn đã ủng hộ shop!
+          maxLength: 1000
+          minLength: 0
+      required:
+      - content
+    ReviewResponse:
+      type: object
+      description: Đánh giá sản phẩm
+      properties:
+        id:
+          type: string
+        orderId:
+          type: string
+        productId:
+          type: string
+        variantId:
+          type: string
+        shopId:
+          type: string
+        buyerId:
+          type: string
+        rating:
+          type: integer
+          format: int32
+          example: 5
+        comment:
+          type: string
+        imageUrls:
+          type: array
+          items:
+            type: string
+        status:
+          type: string
+          example: VISIBLE
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        reply:
+          $ref: '#/components/schemas/SellerReplyResponse'
+        moderationReason:
+          type: string
+        moderatedAt:
+          type: string
+          format: date-time
+    SellerReplyResponse:
+      type: object
+      properties:
+        content:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    CreateReviewRequest:
+      type: object
+      properties:
+        orderId:
+          type: string
+          example: 01JC4X9Q2W5R8T6V8N0P4S6A2B
+          maxLength: 36
+          minLength: 0
+        productId:
+          type: string
+          example: 6650f1c2a1b2c3d4e5f60718
+          maxLength: 64
+          minLength: 0
+        rating:
+          type: integer
+          format: int32
+          example: 5
+          maximum: 5
+          minimum: 1
+        comment:
+          type: string
+          example: Hàng đẹp, giao nhanh
+          maxLength: 2000
+          minLength: 0
+        imageUrls:
+          type: array
+          items:
+            type: string
+            maxLength: 1000
+            minLength: 0
+            pattern: ^https?://\S+$
+          maxItems: 5
+          minItems: 0
+      required:
+      - orderId
+      - productId
+      - rating
+    MediaUploadResponse:
+      type: object
+      properties:
+        url:
+          type: string
+    HideReviewRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          example: Ngôn từ xúc phạm
+          maxLength: 500
+          minLength: 0
+      required:
+      - reason
+    Replay:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+          minLength: 0
+      required:
+      - reason
+    PageResponseReviewResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReviewResponse'
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    RatingSummary:
+      type: object
+      description: Điểm đánh giá tổng hợp
+      properties:
+        targetId:
+          type: string
+          example: 01JBQ9YDX7K3M8N5P2R4T6V8W1
+        average:
+          type: number
+          format: double
+          example: 4.5
+        count:
+          type: integer
+          format: int64
+          example: 12
+        distribution:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+          example:
+            '1': 0
+            '2': 1
+            '3': 1
+            '4': 2
+            '5': 8
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        service:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+    Status:
+      type: object
+      properties:
+        pending:
+          type: integer
+          format: int64
+        dead:
+          type: integer
+          format: int64
+        oldestDeadAgeSeconds:
+          type: integer
+          format: int64
+    DeadEvent:
+      type: object
+      properties:
+        id:
+          type: string
+        reviewId:
+          type: string
+        productId:
+          type: string
+        retryAttempts:
+          type: integer
+          format: int32
+        lastError:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    ErrorResponse:
+      type: object
+      description: 'Envelope lỗi chuẩn: { "error": { "code", "message", "details"? } }'
+      properties:
+        error:
+          type: object
+          required:
+          - code
+          - message
+          properties:
+            code:
+              type: string
+              examples:
+              - VALIDATION_ERROR
+            message:
+              type: string
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field:
+                    type: string
+                  message:
+                    type: string
+      required:
+      - error
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token do auth-service cấp (POST /api/auth/login). Gateway xác thực rồi chuyển header X-User-*
+        xuống service.
+    internalApiKey:
+      type: apiKey
+      in: header
+      name: X-Internal-Api-Key
+      description: Khoá nội bộ service-to-service (INTERNAL_API_KEY). Gateway luôn chặn /internal/**.

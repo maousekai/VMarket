@@ -1,0 +1,1545 @@
+# Sinh từ springdoc (/v3/api-docs) của auth-service + bổ sung mô tả, bảo mật.
+openapi: 3.1.0
+info:
+  title: VMarket Auth Service API
+  version: 1.0.0
+  description: Đăng ký, đăng nhập, quản lý phiên và phân quyền RBAC cho VMarket.
+servers:
+- url: http://localhost:8080
+  description: API Gateway (client web/mobile gọi qua đây)
+- url: http://localhost:8081
+  description: Gọi trực tiếp auth-service (service nội bộ, debug)
+tags:
+- name: Auth
+- name: Health
+- name: Internal - Accounts
+- name: Internal - Admins
+- name: Internal - Contacts
+- name: Internal - Shippers
+paths:
+  /api/auth/health:
+    get:
+      tags:
+      - Health
+      summary: Kiểm tra tình trạng auth-service
+      description: Endpoint public, không cần xác thực. Dùng cho health check / load balancer.
+      operationId: health
+      security:
+      - {}
+      responses:
+        '200':
+          description: Service đang hoạt động
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/auth/login:
+    post:
+      tags:
+      - Auth
+      summary: Đăng nhập (FR-AUTH-02)
+      description: Xác thực email + mật khẩu, trả về access token (JWT). Refresh token được gắn vào cookie HttpOnly
+        `refresh_token` (không nằm trong body — PBL6-46). Sai 5 lần liên tiếp → khoá thao tác dùng mật khẩu 15 phút,
+        giữ các phiên đang có. User chưa xác thực email vẫn đăng nhập được (status = PENDING).
+      operationId: login
+      security:
+      - {}
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+        required: true
+      responses:
+        '200':
+          description: Đăng nhập thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '400':
+          description: Dữ liệu không hợp lệ (VALIDATION_ERROR)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Sai email hoặc mật khẩu (INVALID_CREDENTIALS)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '423':
+          description: Thao tác mật khẩu bị khoá tạm (ACCOUNT_LOCKED) hoặc tài khoản bị Admin khoá (ACCOUNT_SUSPENDED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/auth/logout:
+    post:
+      tags:
+      - Auth
+      summary: Đăng xuất (FR-AUTH-06)
+      description: Thu hồi refresh token trong cookie hiện tại và xoá cookie. Idempotent — gọi khi không có/token
+        đã thu hồi vẫn trả 200.
+      operationId: logout
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: Đã đăng xuất
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/auth/otp/request:
+    post:
+      tags:
+      - Auth
+      summary: Gửi mã OTP xác thực email (FR-AUTH-01)
+      description: Sinh mã 6 số, gửi qua email. Chặn gửi lại trong 60 giây và giới hạn số mã mỗi giờ cho một email.
+        Không tiết lộ email đã đăng ký hay chưa.
+      operationId: request
+      security:
+      - {}
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OtpRequest'
+        required: true
+      responses:
+        '200':
+          description: Đã gửi mã (nếu email hợp lệ)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OtpRequestResponse'
+        '400':
+          description: Email không hợp lệ (VALIDATION_ERROR)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: OTP_RESEND_TOO_SOON hoặc OTP_RATE_LIMITED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: Không gửi được email (EMAIL_SEND_FAILED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/auth/otp/verify:
+    post:
+      tags:
+      - Auth
+      summary: Xác nhận mã OTP (FR-AUTH-01)
+      description: 'Đúng mã: đánh dấu email đã xác thực (tạo tài khoản mới không mật khẩu nếu chưa có), trả về access
+        token như luồng đăng nhập. Refresh token được gắn vào cookie HttpOnly `refresh_token` (không nằm trong body
+        — PBL6-46).'
+      operationId: verify
+      security:
+      - {}
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OtpVerify'
+        required: true
+      responses:
+        '200':
+          description: Xác thực thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '400':
+          description: VALIDATION_ERROR / OTP_NOT_FOUND / OTP_EXPIRED / OTP_INVALID / OTP_TOO_MANY_ATTEMPTS / OTP_ALREADY_USED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: REGISTRATION_CONFLICT — tài khoản vừa được tạo song song; mã OTP chưa bị tiêu thụ, gửi lại
+            đúng mã sẽ thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/auth/password/forgot:
+    post:
+      tags:
+      - Auth
+      summary: Yêu cầu đặt lại mật khẩu (FR-AUTH-04)
+      description: Sinh mã 6 số, gửi qua email. Luôn trả 200 với cùng nội dung — kể cả khi email chưa đăng ký, hay
+        bị chặn nội bộ do gửi lại trong 60 giây/vượt số mã mỗi giờ cho một tài khoản (không tiết lộ email tồn tại
+        hay không, hay có bị chặn tần suất hay không).
+      operationId: forgot
+      security:
+      - {}
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForgotPasswordRequest'
+        required: true
+      responses:
+        '200':
+          description: Đã xử lý yêu cầu (không tiết lộ email tồn tại hay không, hay có bị chặn tần suất hay không)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForgotPasswordResponse'
+        '400':
+          description: Email không hợp lệ (VALIDATION_ERROR)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: Không gửi được email (EMAIL_SEND_FAILED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/auth/password/reset:
+    post:
+      tags:
+      - Auth
+      summary: Xác nhận mã và đặt mật khẩu mới (FR-AUTH-04)
+      description: 'Đúng mã: băm lại mật khẩu mới, gỡ khoá đăng nhập (nếu có) và thu hồi toàn bộ refresh token hiện
+        có. KHÔNG tự đăng nhập — cần đăng nhập lại bằng mật khẩu mới.'
+      operationId: reset
+      security:
+      - {}
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordRequest'
+        required: true
+      responses:
+        '200':
+          description: Đặt lại mật khẩu thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '400':
+          description: VALIDATION_ERROR / PASSWORD_RESET_NOT_FOUND / PASSWORD_RESET_EXPIRED / PASSWORD_RESET_INVALID
+            / PASSWORD_RESET_TOO_MANY_ATTEMPTS / PASSWORD_RESET_ALREADY_USED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/auth/refresh:
+    post:
+      tags:
+      - Auth
+      summary: Làm mới access token (FR-AUTH-02)
+      description: Dùng refresh token trong cookie HttpOnly `refresh_token` để lấy access token mới (xoay vòng —
+        cookie được ghi đè bằng refresh token mới). Refresh token cũ bị thu hồi. Dùng lại token đã xoay vòng sau
+        thời gian ân hạn sẽ thu hồi toàn bộ phiên (REFRESH_TOKEN_REUSED). Token bị thu hồi mà chưa xoay vòng trả
+        về REFRESH_TOKEN_REVOKED và giữ nguyên các phiên khác. Khi token không còn dùng được, server xoá cookie
+        hiện tại. Riêng REFRESH_TOKEN_ROTATION_CONFLICT (thua một request /refresh khác chạy song song cùng token
+        cũ) KHÔNG xoá cookie — request thắng cuộc có thể đã ghi cookie mới hợp lệ, xoá nhầm sẽ đăng xuất người dùng
+        dù phiên còn sống. Khoá thao tác mật khẩu không chặn refresh của phiên hợp lệ.
+      operationId: refresh
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: Cấp token mới thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '401':
+          description: REFRESH_TOKEN_MISSING / INVALID_REFRESH_TOKEN / REFRESH_TOKEN_EXPIRED / REFRESH_TOKEN_REVOKED
+            / REFRESH_TOKEN_REUSED / REFRESH_TOKEN_ROTATION_CONFLICT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '423':
+          description: Tài khoản bị Admin khoá (ACCOUNT_SUSPENDED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/auth/register:
+    post:
+      tags:
+      - Auth
+      summary: Đăng ký tài khoản (FR-AUTH-01)
+      description: Tạo tài khoản mới với vai trò BUYER. Tài khoản ở trạng thái PENDING cho tới khi xác thực email.
+        Chưa trả JWT — dùng /api/auth/login để đăng nhập.
+      operationId: register
+      security:
+      - {}
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+        required: true
+      responses:
+        '201':
+          description: Đăng ký thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegisterResponse'
+        '400':
+          description: Dữ liệu không hợp lệ (VALIDATION_ERROR) hoặc body sai JSON (MALFORMED_REQUEST)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Trùng email (EMAIL_ALREADY_EXISTS), username (USERNAME_ALREADY_EXISTS), hoặc trùng do race
+            (REGISTRATION_CONFLICT)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Lỗi máy chủ (INTERNAL_ERROR)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/auth/sessions:
+    get:
+      tags:
+      - Auth
+      summary: Danh sách phiên đang hoạt động (FR-AUTH-06)
+      description: Liệt kê mọi thiết bị/phiên còn hiệu lực của user gọi (xác định qua cookie refresh_token hiện
+        tại), mới dùng gần đây trước.
+      operationId: listSessions
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: Danh sách phiên
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SessionSummary'
+        '401':
+          description: REFRESH_TOKEN_MISSING / SESSION_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/auth/sessions/revoke-others:
+    post:
+      tags:
+      - Auth
+      summary: Thu hồi mọi phiên khác (FR-AUTH-06)
+      description: Thu hồi mọi phiên khác của user gọi, giữ lại phiên hiện tại.
+      operationId: revokeOthers
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: Đã thu hồi các phiên khác
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '401':
+          description: REFRESH_TOKEN_MISSING / SESSION_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/auth/sessions/{id}:
+    delete:
+      tags:
+      - Auth
+      summary: Thu hồi một phiên cụ thể (FR-AUTH-06)
+      description: Thu hồi phiên theo id, chỉ khi thuộc đúng user gọi. Nếu id trùng phiên hiện tại, cookie refresh_token
+        cũng bị xoá (tương đương đăng xuất).
+      operationId: revokeSession
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Đã thu hồi phiên
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '401':
+          description: REFRESH_TOKEN_MISSING / SESSION_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: TARGET_SESSION_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /internal/admins:
+    get:
+      tags:
+      - Internal - Admins
+      summary: Danh sách id admin đang hoạt động (`{ids}`) để gửi thông báo hệ thống
+      description: '**Nội bộ (service-to-service):** gateway không mở route này; gọi trực tiếp `http://<auth-service>:8081`
+        kèm `X-Internal-Api-Key`.'
+      operationId: admins
+      security:
+      - internalApiKey: []
+      x-internal: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /internal/shippers:
+    post:
+      tags:
+      - Internal - Shippers
+      summary: Tạo tài khoản SHIPPER (delivery-service gọi khi admin thêm shipper)
+      description: '**Nội bộ (service-to-service):** gateway không mở route này; gọi trực tiếp `http://<auth-service>:8081`
+        kèm `X-Internal-Api-Key`.
+
+
+        Header `X-Actor-Id` là admin thực hiện; `Idempotency-Key` chống tạo trùng. Trả về id tài khoản mới.'
+      operationId: create
+      security:
+      - internalApiKey: []
+      x-internal: true
+      parameters:
+      - name: X-Actor-Id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: '[A-Za-z0-9_-]{8,64}'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: string
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /internal/shippers/status:
+    post:
+      tags:
+      - Internal - Shippers
+      summary: Trạng thái tài khoản của nhiều shipper (body `ids`), trả `{statuses}`
+      description: '**Nội bộ (service-to-service):** gateway không mở route này; gọi trực tiếp `http://<auth-service>:8081`
+        kèm `X-Internal-Api-Key`.'
+      operationId: statuses
+      security:
+      - internalApiKey: []
+      x-internal: true
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StatusRequest'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /internal/shippers/{id}/activation:
+    post:
+      tags:
+      - Internal - Shippers
+      summary: Gửi lại email kích hoạt cho shipper chưa xác thực email
+      description: '**Nội bộ (service-to-service):** gateway không mở route này; gọi trực tiếp `http://<auth-service>:8081`
+        kèm `X-Internal-Api-Key`.'
+      operationId: resendActivation
+      security:
+      - internalApiKey: []
+      x-internal: true
+      parameters:
+      - name: X-Actor-Id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /internal/shippers/{id}/status:
+    get:
+      tags:
+      - Internal - Shippers
+      summary: Trạng thái tài khoản của một shipper
+      description: '**Nội bộ (service-to-service):** gateway không mở route này; gọi trực tiếp `http://<auth-service>:8081`
+        kèm `X-Internal-Api-Key`.'
+      operationId: status
+      security:
+      - internalApiKey: []
+      x-internal: true
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: boolean
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /internal/users/search:
+    post:
+      tags:
+      - Internal - Accounts
+      summary: Tìm kiếm tài khoản (FR-USER-04)
+      description: '**Nội bộ (service-to-service):** gateway không mở route này; gọi trực tiếp `http://<auth-service>:8081`
+        kèm `X-Internal-Api-Key`.
+
+
+        status VÀ (q khớp email/username HOẶC id thuộc userIds). Sắp xếp mới tạo trước.'
+      operationId: search
+      security:
+      - internalApiKey: []
+      x-internal: true
+      parameters:
+      - name: X-Actor-Id
+        in: header
+        description: userId của Admin thực hiện
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InternalAccountSearchRequest'
+        required: true
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalAccountPageResponse'
+        '400':
+          description: VALIDATION_ERROR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: ADMIN_ACCESS_REVOKED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /internal/users/{userId}:
+    get:
+      tags:
+      - Internal - Accounts
+      summary: Xem tài khoản (FR-USER-04)
+      description: '**Nội bộ (service-to-service):** gateway không mở route này; gọi trực tiếp `http://<auth-service>:8081`
+        kèm `X-Internal-Api-Key`.'
+      operationId: get
+      security:
+      - internalApiKey: []
+      x-internal: true
+      parameters:
+      - name: X-Actor-Id
+        in: header
+        description: userId của Admin thực hiện
+        required: true
+        schema:
+          type: string
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalAccountResponse'
+        '403':
+          description: Actor không còn là Admin đang hoạt động (ADMIN_ACCESS_REVOKED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: USER_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /internal/users/{userId}/activities:
+    get:
+      tags:
+      - Internal - Accounts
+      summary: Lịch sử hoạt động cơ bản (FR-USER-04)
+      description: '**Nội bộ (service-to-service):** gateway không mở route này; gọi trực tiếp `http://<auth-service>:8081`
+        kèm `X-Internal-Api-Key`.
+
+
+        Khoá / mở khoá (kèm Admin thực hiện và lý do), khoá tạm do nhập sai mật khẩu, đổi / đặt lại mật khẩu. Mới
+        nhất trước.'
+      operationId: activities
+      security:
+      - internalApiKey: []
+      x-internal: true
+      parameters:
+      - name: X-Actor-Id
+        in: header
+        description: userId của Admin thực hiện
+        required: true
+        schema:
+          type: string
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+          minimum: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+          maximum: 100
+          minimum: 1
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalAccountActivityPageResponse'
+        '400':
+          description: VALIDATION_ERROR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: ADMIN_ACCESS_REVOKED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: USER_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /internal/users/{userId}/contact:
+    get:
+      tags:
+      - Internal - Contacts
+      summary: Thông tin liên hệ của tài khoản (FR-NOTI-02)
+      description: '**Nội bộ (service-to-service):** gateway không mở route này; gọi trực tiếp `http://<auth-service>:8081`
+        kèm `X-Internal-Api-Key`.'
+      operationId: contact
+      security:
+      - internalApiKey: []
+      x-internal: true
+      parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalUserContactResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /internal/users/{userId}/password:
+    put:
+      tags:
+      - Internal - Accounts
+      summary: Đổi mật khẩu (FR-USER-03)
+      description: '**Nội bộ (service-to-service):** gateway không mở route này; gọi trực tiếp `http://<auth-service>:8081`
+        kèm `X-Internal-Api-Key`.
+
+
+        Kiểm tra mật khẩu hiện tại rồi đặt mật khẩu mới. Nhập sai tính chung bộ đếm với đăng nhập sai (5 lần → khoá
+        thao tác mật khẩu 15 phút, giữ các phiên đang có). Thành công → thu hồi mọi refresh token.'
+      operationId: changePassword
+      security:
+      - internalApiKey: []
+      x-internal: true
+      parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InternalChangePasswordRequest'
+        required: true
+      responses:
+        '204':
+          description: Đổi thành công
+        '400':
+          description: VALIDATION_ERROR / INVALID_CURRENT_PASSWORD / PASSWORD_UNCHANGED / PASSWORD_NOT_SET
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Thiếu/sai X-Internal-Api-Key (UNAUTHORIZED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: USER_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '423':
+          description: ACCOUNT_LOCKED / ACCOUNT_SUSPENDED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /internal/users/{userId}/suspension:
+    put:
+      tags:
+      - Internal - Accounts
+      summary: Khoá tài khoản (FR-USER-04)
+      description: '**Nội bộ (service-to-service):** gateway không mở route này; gọi trực tiếp `http://<auth-service>:8081`
+        kèm `X-Internal-Api-Key`.
+
+
+        Idempotent: tài khoản đã bị khoá thì giữ nguyên lần khoá đầu. Thu hồi mọi refresh token. Ghi sự kiện SUSPENDED
+        vào lịch sử.'
+      operationId: suspend
+      security:
+      - internalApiKey: []
+      x-internal: true
+      parameters:
+      - name: X-Actor-Id
+        in: header
+        description: userId của Admin thực hiện
+        required: true
+        schema:
+          type: string
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InternalSuspendAccountRequest'
+        required: true
+      responses:
+        '200':
+          description: Đã khoá
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalAccountResponse'
+        '400':
+          description: VALIDATION_ERROR / CANNOT_LOCK_SELF
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: ADMIN_ACCESS_REVOKED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: USER_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags:
+      - Internal - Accounts
+      summary: Mở khoá tài khoản (FR-USER-04)
+      description: '**Nội bộ (service-to-service):** gateway không mở route này; gọi trực tiếp `http://<auth-service>:8081`
+        kèm `X-Internal-Api-Key`.
+
+
+        Gỡ khoá của Admin và cả khoá tạm do đăng nhập sai. Idempotent. Admin đang bị khoá không tự mở khoá được
+        (403). Ghi sự kiện UNSUSPENDED vào lịch sử nếu tài khoản đang bị khoá.'
+      operationId: unsuspend
+      security:
+      - internalApiKey: []
+      x-internal: true
+      parameters:
+      - name: X-Actor-Id
+        in: header
+        description: userId của Admin thực hiện
+        required: true
+        schema:
+          type: string
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Đã mở khoá
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalAccountResponse'
+        '403':
+          description: ADMIN_ACCESS_REVOKED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: USER_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Thiếu hoặc sai thông tin xác thực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Lỗi (envelope lỗi chung của service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+components:
+  schemas:
+    InternalSuspendAccountRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          example: Spam đánh giá sản phẩm nhiều lần
+          maxLength: 500
+          minLength: 0
+      required:
+      - reason
+    InternalAccountResponse:
+      type: object
+      properties:
+        userId:
+          type: string
+          example: 01JBQ9YDX7K3M8N5P2R4T6V8BB
+        email:
+          type: string
+          example: an.nguyen@example.com
+        username:
+          type: string
+          example: an.nguyen
+        roles:
+          type: array
+          example:
+          - BUYER
+          items:
+            type: string
+        emailVerified:
+          type: boolean
+        suspended:
+          type: boolean
+          description: Đang bị Admin khoá
+        suspendedAt:
+          type: string
+          format: date-time
+        suspendedReason:
+          type: string
+        suspendedBy:
+          type: string
+          description: userId của Admin đã khoá
+        lockedUntil:
+          type: string
+          format: date-time
+          description: Khoá tạm do đăng nhập sai tới thời điểm này (null = không khoá tạm)
+        createdAt:
+          type: string
+          format: date-time
+    Error:
+      type: object
+      properties:
+        code:
+          type: string
+          example: EMAIL_ALREADY_EXISTS
+        message:
+          type: string
+          example: Email đã được sử dụng
+        details:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+    ErrorResponse:
+      type: object
+      description: Body lỗi chuẩn
+      properties:
+        error:
+          $ref: '#/components/schemas/Error'
+    FieldError:
+      type: object
+      properties:
+        field:
+          type: string
+          example: password
+        message:
+          type: string
+          example: Mật khẩu phải có ít nhất 1 ký tự đặc biệt
+    InternalChangePasswordRequest:
+      type: object
+      properties:
+        currentPassword:
+          type: string
+          example: Abcd1234@
+          maxLength: 72
+          minLength: 0
+        newPassword:
+          type: string
+          description: 8–32 ký tự, ít nhất 1 chữ hoa, 1 số và 1 ký tự đặc biệt
+          example: Xyz98765#
+          minLength: 1
+          pattern: ^(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,32}$
+      required:
+      - currentPassword
+      - newPassword
+    InternalAccountSearchRequest:
+      type: object
+      properties:
+        q:
+          type: string
+          description: Từ khoá khớp một phần email hoặc username
+          example: an.nguyen
+          maxLength: 100
+          minLength: 0
+        status:
+          type: string
+          description: Lọc theo trạng thái khoá bởi Admin; bỏ trống = tất cả
+          enum:
+          - ACTIVE
+          - SUSPENDED
+        userIds:
+          type: array
+          description: Id tài khoản khớp thêm (từ user-service); dùng cùng q theo phép HOẶC
+          items:
+            type: string
+          maxItems: 500
+          minItems: 0
+        page:
+          type: integer
+          format: int32
+          example: 0
+          minimum: 0
+        size:
+          type: integer
+          format: int32
+          example: 20
+          maximum: 100
+          minimum: 1
+    InternalAccountPageResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/InternalAccountResponse'
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    RegisterRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          example: an.nguyen@example.com
+          maxLength: 320
+          minLength: 0
+        username:
+          type: string
+          example: an.nguyen
+          minLength: 1
+          pattern: ^[a-zA-Z0-9._-]{3,50}$
+        password:
+          type: string
+          description: 8–32 ký tự, ít nhất 1 chữ hoa, 1 số và 1 ký tự đặc biệt
+          example: Abcd1234@
+          minLength: 1
+          pattern: ^(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,32}$
+      required:
+      - email
+      - password
+      - username
+    StatusRequest:
+      type: object
+      properties:
+        ids:
+          type: array
+          items:
+            type: string
+          maxItems: 200
+          minItems: 0
+      required:
+      - ids
+    MessageResponse:
+      type: object
+      properties:
+        message:
+          type: string
+    RegisterResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          example: 01JRX8Z0M0P8QF3W9K2T7Y6C4B
+        email:
+          type: string
+          example: an.nguyen@example.com
+        username:
+          type: string
+          example: an.nguyen
+        status:
+          type: string
+          enum:
+          - PENDING
+          - ACTIVE
+          example: PENDING
+        roles:
+          type: array
+          example:
+          - BUYER
+          items:
+            type: string
+        createdAt:
+          type: string
+          format: date-time
+    TokenResponse:
+      type: object
+      properties:
+        accessToken:
+          type: string
+          example: eyJhbGciOiJIUzI1NiJ9...
+        tokenType:
+          type: string
+          example: Bearer
+        expiresIn:
+          type: integer
+          format: int64
+          description: Thời hạn access token (giây)
+          example: 900
+        status:
+          type: string
+          enum:
+          - PENDING
+          - ACTIVE
+          example: PENDING
+        roles:
+          type: array
+          example:
+          - BUYER
+          items:
+            type: string
+    ResetPasswordRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          example: an.nguyen@example.com
+          maxLength: 320
+          minLength: 0
+        code:
+          type: string
+          example: '482913'
+          minLength: 1
+          pattern: ^\d{6}$
+        newPassword:
+          type: string
+          description: 8–32 ký tự, ít nhất 1 chữ hoa, 1 số và 1 ký tự đặc biệt
+          example: Abcd1234@
+          minLength: 1
+          pattern: ^(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,32}$
+      required:
+      - code
+      - email
+      - newPassword
+    ForgotPasswordRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          example: an.nguyen@example.com
+          maxLength: 320
+          minLength: 0
+      required:
+      - email
+    ForgotPasswordResponse:
+      type: object
+      properties:
+        expiresInSeconds:
+          type: integer
+          format: int64
+          description: Thời hạn mã đặt lại mật khẩu (giây)
+          example: 300
+        message:
+          type: string
+          example: Nếu email đã đăng ký, mã đặt lại mật khẩu đã được gửi tới email
+    OtpVerify:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          example: an.nguyen@example.com
+          minLength: 1
+        otp:
+          type: string
+          example: '482913'
+          minLength: 1
+          pattern: ^\d{6}$
+      required:
+      - email
+      - otp
+    OtpRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          example: an.nguyen@example.com
+          maxLength: 320
+          minLength: 0
+      required:
+      - email
+    OtpRequestResponse:
+      type: object
+      properties:
+        expiresInSeconds:
+          type: integer
+          format: int64
+          description: Thời hạn mã OTP (giây)
+          example: 300
+        message:
+          type: string
+          example: Mã OTP đã được gửi tới email
+    LoginRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          example: an.nguyen@example.com
+          maxLength: 320
+          minLength: 0
+        password:
+          type: string
+          example: Abcd1234@
+          minLength: 1
+      required:
+      - email
+      - password
+    InternalUserContactResponse:
+      type: object
+      properties:
+        userId:
+          type: string
+          example: 01JBQ9YDX7K3M8N5P2R4T6V8BB
+        email:
+          type: string
+          example: an.nguyen@example.com
+        emailVerified:
+          type: boolean
+          description: Email đã xác thực OTP
+        suspended:
+          type: boolean
+          description: Đang bị Admin khoá
+    InternalAccountActivityPageResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/InternalAccountActivityResponse'
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    InternalAccountActivityResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          example: 01JBQ9YDX7K3M8N5P2R4T6V8CC
+        action:
+          type: string
+          enum:
+          - SUSPENDED
+          - UNSUSPENDED
+          - LOGIN_LOCKED
+          - PASSWORD_CHANGED
+          - PASSWORD_RESET
+          example: SUSPENDED
+        actorId:
+          type: string
+          description: userId của Admin thực hiện; null = chính người dùng hoặc hệ thống
+          example: 01JBQ9YDX7K3M8N5P2R4T6V8AA
+        actorUsername:
+          type: string
+          description: username của Admin thực hiện (null nếu không có)
+          example: admin.vmarket
+        reason:
+          type: string
+          description: Lý do khoá (chỉ có ở SUSPENDED)
+          example: Spam đánh giá sản phẩm nhiều lần
+        createdAt:
+          type: string
+          format: date-time
+    SessionSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          example: 01JRX8Z0M0P8QF3W9K2T7Y6C4B
+        userAgent:
+          type: string
+          description: User-Agent lúc phát/xoay vòng token gần nhất, có thể null nếu thiếu header
+          example: Mozilla/5.0 ...
+        ipAddress:
+          type: string
+          description: IP best-effort, có thể null
+          example: 203.0.113.10
+        createdAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: string
+          format: date-time
+        current:
+          type: boolean
+          description: true nếu đây là phiên của chính request đang gọi
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        service:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token do auth-service cấp (POST /api/auth/login). Gateway xác thực rồi chuyển header X-User-*
+        xuống service.
+    internalApiKey:
+      type: apiKey
+      in: header
+      name: X-Internal-Api-Key
+      description: Khoá nội bộ service-to-service (INTERNAL_API_KEY). Gateway luôn chặn /internal/**.
+    cookieAuth:
+      type: apiKey
+      name: refresh_token
+      in: cookie
